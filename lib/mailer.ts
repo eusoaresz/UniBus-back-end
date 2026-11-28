@@ -15,6 +15,9 @@ if (!smtpUser || !smtpPassword) {
 export const transporter = nodemailer.createTransport({
   host: "sandbox.smtp.mailtrap.io",
   port: 2525,
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
+  socketTimeout: 20000,
   auth: {
     user: smtpUser,
     pass: smtpPassword,

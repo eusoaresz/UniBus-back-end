@@ -12,6 +12,10 @@ export async function consultarPreferencias(usuarioId: string) {
 export function atualizarPreferencias(usuarioId: string, dados: z.infer<typeof preferenciasSchema>) {
   return executarTransacao(prisma, async tx => {
     const preferencias = await tx.preferenciasNotificacao.upsert({ where: { usuarioId }, create: { usuarioId, ...dados }, update: dados, select: preferenciasSelect });
+    if (!preferencias.resumoMotoristaEmail) await tx.entregaNotificacao.updateMany({
+      where: { canal: "EMAIL", notificacao: { usuarioId, tipo: "RESUMO_MOTORISTA" }, status: { in: ["PENDENTE", "FALHOU"] } },
+      data: { status: "CANCELADA", proximaTentativaEm: null },
+    });
     const bloqueados = (Object.keys(temas) as Tema[]).filter(tema => !preferencias.ativadas || !preferencias[temas[tema]]);
     if (bloqueados.length) {
       await tx.notificacao.updateMany({ where: { usuarioId, tema: { in: bloqueados }, alertaHabilitado: true }, data: { alertaHabilitado: false } });

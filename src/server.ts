@@ -3,6 +3,7 @@ import { iniciarOperacaoJob } from "./jobs/operacao.job";
 import { iniciarGeracaoViagensJob } from "./jobs/geracao-viagens.job";
 import { iniciarWebPushJob } from "./modules/notificacoes/fila";
 import { iniciarPagamentos } from "./modules/carteira/pix";
+import { iniciarResumosMotoristaJob } from "./jobs/resumo-motorista.job";
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -13,3 +14,4 @@ iniciarOperacaoJob();
 iniciarGeracaoViagensJob();
 iniciarWebPushJob();
 iniciarPagamentos();
+iniciarResumosMotoristaJob();
