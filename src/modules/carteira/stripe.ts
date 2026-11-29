@@ -24,6 +24,9 @@ export const stripe = {
   async consultar(referencia: string) {
     return cliente().paymentIntents.retrieve(referencia, { expand: ["latest_charge"] });
   },
+  async cancelar(referencia: string) {
+    return cliente().paymentIntents.cancel(referencia, { cancellation_reason: "abandoned" });
+  },
   verificarEvento(corpo: Buffer, assinatura: string) {
     const segredo = process.env.STRIPE_WEBHOOK_SECRET;
     if (!segredo) throw new HttpError(503, "Webhook de pagamentos não configurado");

@@ -92,6 +92,12 @@ beforeEach(async ctx => {
     const p = intents.get(id); if (!p) throw new Error("Pagamento inexistente");
     return structuredClone(p);
   });
+  ctx.mock.method(gateway.stripe, "cancelar", async (id: string) => {
+    const p = intents.get(id); if (!p) throw new Error("Pagamento inexistente");
+    if (p.status === "succeeded") throw new Error("Pagamento já concluído");
+    p.status = "canceled";
+    return structuredClone(p);
+  });
 });
 after(async () => { if (server) await new Promise<void>(resolve => server.close(() => resolve())); await prisma.$disconnect(); await db.close(); });
 
@@ -175,6 +181,22 @@ test("conciliação recupera webhook ausente; evento atrasado não regride pagam
   assert.equal((await webhook(p, "payment_intent.payment_failed")).status, 200);
   assert.equal((await prisma.recarga.findUniqueOrThrow({ where: { id: r.id } })).status, "APROVADA");
   assert.equal(await prisma.movimentacaoCarteira.count({ where: { recargaId: r.id } }), 1);
+});
+
+test("Pix sem pagamento após o vencimento é cancelado; recente ou pago não", async () => {
+  const antiga = new Date(Date.now() - pagamentos.VENCIMENTO_PIX_MS - 60000);
+  const vencida = await solicitar(), recente = await solicitar(), paga = await solicitar();
+  pago(await intent(paga.id));
+  for (const [r, criadoEm] of [[vencida, antiga], [recente, new Date()], [paga, antiga]] as const) {
+    await prisma.pagamento.update({ where: { recargaId: r.id }, data: { criadoEm, proximaConsultaEm: new Date(0) } });
+  }
+  await pagamentos.conciliarPagamentos();
+  const status = async (id: string) => (await prisma.recarga.findUniqueOrThrow({ where: { id } })).status;
+  assert.equal(await status(vencida.id), "CANCELADA");
+  assert.equal((await intent(vencida.id)).status, "canceled");
+  assert.equal(await status(recente.id), "PENDENTE");
+  assert.equal(await status(paga.id), "APROVADA");
+  assert.equal(await prisma.movimentacaoCarteira.count({ where: { recargaId: vencida.id } }), 0);
 });
 
 test("cancelamento não credita e devolução gera revisão sem estorno fictício", async () => {
