@@ -8,6 +8,8 @@ export const valorSchema = z.string().regex(/^(0|[1-9]\d{0,7})(\.\d{1,2})?$/, "I
     .transform((v) => new Prisma.Decimal(v).toFixed(2)));
 export const recargaSchema = z.strictObject({ valor: valorSchema, chaveIdempotencia: chaveSchema });
 export const dinheiroSchema = recargaSchema.extend({ estudanteId: idSchema });
+// Pedido do próprio estudante: Pix conferido manualmente ou dinheiro a pagar na secretaria, ambos aprovados pelo operador.
+export const solicitacaoRecargaSchema = recargaSchema.extend({ formaPagamento: z.enum(["PIX", "DINHEIRO"]).default("PIX") });
 export const aprovarSchema = z.strictObject({ chaveIdempotencia: chaveSchema });
 export const rejeitarSchema = aprovarSchema.extend({ motivo: z.string().trim().min(1).max(500).optional() });
 export const estornarSchema = aprovarSchema.extend({ motivo: z.string().trim().min(3).max(500) });
