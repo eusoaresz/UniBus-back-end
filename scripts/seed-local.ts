@@ -29,7 +29,7 @@ async function main() {
     for (const ponto of pontos) await tx.pontoParada.upsert({ where: { id: ponto.id }, update: {}, create: ponto });
     await tx.unidadeEnsino.upsert({ where: { id: "10000000-0000-4000-8000-000000000005" }, update: {}, create: { id: "10000000-0000-4000-8000-000000000005", nome: "Campus fictício local", instituicaoEnsinoId: instituicao.id, pontoParadaId: pontos[2].id } });
     const rota = await tx.rota.upsert({ where: { id: "10000000-0000-4000-8000-000000000006" }, update: {}, create: { id: "10000000-0000-4000-8000-000000000006", nome: "Centro (teste local)" } });
-    for (const [indice, ponto] of pontos.entries()) await tx.rotaParada.upsert({ where: { rotaId_pontoParadaId: { rotaId: rota.id, pontoParadaId: ponto.id } }, update: {}, create: { rotaId: rota.id, pontoParadaId: ponto.id, ordem: indice + 1 } });
+    for (const [indice, ponto] of pontos.entries()) await tx.rotaParada.upsert({ where: { rotaId_sentido_pontoParadaId: { rotaId: rota.id, sentido: "IDA", pontoParadaId: ponto.id } }, update: {}, create: { rotaId: rota.id, pontoParadaId: ponto.id, ordem: indice + 1 } });
   });
   console.log("Cadastro local preparado. Unidade: 10000000-0000-4000-8000-000000000005. Rota: 10000000-0000-4000-8000-000000000006.");
 }
