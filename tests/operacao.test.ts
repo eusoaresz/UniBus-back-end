@@ -503,7 +503,17 @@ test("catálogos validam sequência, unicidade e permissões com histórico", as
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.deepEqual(r.body.paradas.map((p: any) => p.pontoParadaId), pontos);
   assert.equal((await catalogoApi("POST", "/rotas", dados)).status, 409);
-  assert.equal((await catalogoApi("POST", "/rotas", { ...dados, nome: "Inválida", pontoIds: [pontos[1], pontos[0], pontos[2]] })).status, 409);
+  // A ida precisa sair de Pedro Osório e terminar fora dele; a ordem das paradas de Pedro Osório é livre.
+  assert.equal((await catalogoApi("POST", "/rotas", { ...dados, nome: "Inválida", pontoIds: [pontos[2], pontos[0], pontos[1]] })).status, 409);
+  assert.equal((await catalogoApi("POST", "/rotas", { ...dados, nome: "Inválida", pontoIds: [pontos[0], pontos[2], pontos[1]] })).status, 409);
+  // Volta própria: começa fora de Pedro Osório e termina nele; ao contrário é recusada.
+  const comVolta = await catalogoApi("POST", "/rotas", { ...dados, nome: `Com volta ${++contador}`, pontoIdsVolta: [pontos[2], pontos[0]] });
+  assert.equal(comVolta.status, 201, JSON.stringify(comVolta.body));
+  assert.deepEqual(comVolta.body.paradas.filter((p: any) => p.sentido === "VOLTA").map((p: any) => p.pontoParadaId), [pontos[2], pontos[0]]);
+  assert.equal((await catalogoApi("POST", "/rotas", { ...dados, nome: "Volta inválida", pontoIdsVolta: [pontos[0], pontos[2]] })).status, 409);
+  const semVolta = await catalogoApi("PATCH", `/rotas/${comVolta.body.id}`, { pontoIdsVolta: null, motivo: "Volta igual à ida" });
+  assert.equal(semVolta.status, 200, JSON.stringify(semVolta.body));
+  assert.equal(semVolta.body.paradas.filter((p: any) => p.sentido === "VOLTA").length, 0);
   assert.equal((await catalogoApi("POST", "/rotas", { ...dados, pontoIds: [pontos[0], pontos[0], pontos[2]] })).status, 400);
   assert.equal((await catalogoApi("PATCH", `/rotas/${r.body.id}`, { descricao: "Sem motivo" })).status, 400);
   const c = await catalogoApi("POST", "/cidades", { nome: `Cidade ${++contador}` });
