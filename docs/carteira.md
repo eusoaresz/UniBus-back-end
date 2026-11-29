@@ -48,7 +48,7 @@ Pedido Pix não credita saldo. A aprovação credita e registra operador/data. D
 
 O operador confere o pagamento no extrato bancário. A lista apresenta nome, matrícula, unidade, valor, horário, solicitante e responsável pela análise; não devolve CPF, senha ou dados bancários. A quantidade pendente ajuda na conferência, mas não detecta duas solicitações diferentes para um mesmo Pix. identificadorPagamento permanece sem uso. Registros antigos podem ter solicitante desconhecido, representado por null.
 
-As notificações são gravadas junto à transação financeira e consultadas na central. Há integração opcional de [Web Push](web-push.md) e uma etapa de [pagamentos Stripe](pagamentos.md), com configuração e validação externa pendentes. WhatsApp não está implementado.
+As notificações são gravadas junto à transação financeira e consultadas na central. Há integração opcional de [Web Push](web-push.md) e uma etapa de [pagamentos Stripe](pagamentos.md), com configuração e validação externa pendentes. Notificações financeiras não são enviadas pelo canal [WhatsApp de teste](whatsapp.md), restrito a avisos e resumos do motorista.
 
 ## Serviço financeiro interno
 

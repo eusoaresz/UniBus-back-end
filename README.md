@@ -67,3 +67,5 @@ Os cadastros de instituições, unidades e pontos usam /api/v1/instituicoes, /ap
 O painel web do operador fica no projeto irmão `operador-front-end`, em Next.js, na porta 3001. Com este back-end iniciado na porta 3000, execute `npm ci` e `npm run dev` na pasta do front-end e entre com um operador ativo existente. As chamadas são encaminhadas por proxy local para `/api/v1`, sem precisar abrir CORS. As escalas semanais são administradas em `/api/v1/escalas`; consulte [o contrato de escalas](docs/escalas.md). Nenhuma migração adicional é necessária para o painel.
 
 Rotas e cidades são administradas em /api/v1/rotas e /api/v1/cidades. Consulte [catálogos](docs/catalogos.md) para a revisão obrigatória de rascunhos e a preservação de vínculos após desativação.
+
+Os avisos e resumos do motorista possuem integração opcional de [WhatsApp de teste](docs/whatsapp.md). O [resumo por e-mail](docs/resumo-motorista.md) utiliza o Mailtrap Sandbox. Ambos exigem configuração; a página do motorista e o retorno ao trecho após login devem ser implementados no frontend.

@@ -1,3 +1,4 @@
+import { enfileirarWhatsApp } from "./whatsapp";
 import type { z } from "zod";
 import type { Prisma } from "../../../generated/prisma";
 import { prisma } from "../../../lib/prisma";
@@ -41,6 +42,7 @@ export async function registrarNotificacao(tx: Prisma.TransactionClient, dados: 
       chaveDeduplicacao: `web:${notificacao.id}:${d.id}`,
     })) });
   }
+  if (criada.count) await enfileirarWhatsApp(tx, notificacao.id);
   return notificacao;
 }
 

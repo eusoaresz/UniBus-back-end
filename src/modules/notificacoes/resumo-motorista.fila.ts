@@ -1,3 +1,4 @@
+import { enfileirarWhatsApp } from "./whatsapp";
 import type { AlocacaoVeiculo, Prisma } from "../../../generated/prisma";
 import { prisma } from "../../../lib/prisma";
 import { transporter, mailFrom } from "../../../lib/mailer";
@@ -11,12 +12,12 @@ export async function agendarResumosMotorista(agora = new Date()) {
   do {
     const trechos = await prisma.trechoViagem.findMany({ where: { iniciadoEm: null, saidaPrevistaEm: { gt: agora },
       status: { in: ["ABERTO", "FECHADO", "CANCELADO"] }, OR: [
-        { status: { in: ["ABERTO", "FECHADO"] }, saidaPrevistaEm: { lte: new Date(agora.getTime() + 60 * MINUTO) } },
+        { status: { in: ["ABERTO", "FECHADO"] }, OR: [{ limiteConfirmacaoEm: { lt: agora } }, { inscricoesSuspensas: true }, { status: "FECHADO" }] },
         { resumosMotorista: { some: {} } },
       ] }, orderBy: { id: "asc" }, take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), select: { id: true } });
     for (const t of trechos) for (const alocacao of ["VEICULO", "EXTRA"] as const) await executarTransacao(prisma, async tx => {
-      const resumo = await obterResumo(tx, t.id, alocacao);
-      if (!resumo || !dentroDoPrazo(resumo, agora)) return;
+      const resumo = await obterResumo(tx, t.id, alocacao, agora);
+      if (!resumo || !dentroDoPrazo(resumo, agora) || !resumo.dados.confirmacoesEncerradas) return;
       let estado = await tx.resumoMotorista.findUnique({ where: { trechoId_alocacao: { trechoId: t.id, alocacao } } });
       if (!estado) {
         if (resumo.dados.status === "CANCELADO") return;
@@ -28,14 +29,16 @@ export async function agendarResumosMotorista(agora = new Date()) {
       if (estado.hashAgendado === resumo.hash) return;
       if (estado.hashAgendado && resumo.dados.status !== "CANCELADO" && agora.getTime() - estado.alteradoEm.getTime() < 5 * MINUTO) return;
       const sequencia = estado.sequencia + 1;
-      const alertaHabilitado = podeReceber(resumo, agora);
+      const emailHabilitado = process.env.RESUMO_MOTORISTA_EMAIL_ENABLED === "true" && podeReceber(resumo, agora);
+      const alertaHabilitado = emailHabilitado || (process.env.WHATSAPP_ENABLED === "true" && podeReceber(resumo, agora, "WHATSAPP"));
       const chave = `resumo-motorista:${estado.id}:${sequencia}`;
       const dados: Prisma.InputJsonObject = { trechoId: t.id, alocacao, hash: resumo.hash };
       const notificacao = await tx.notificacao.create({ data: { usuarioId: resumo.dados.usuarioId, chaveDeduplicacao: chave,
         tipo: "RESUMO_MOTORISTA", tema: "OPERACAO", alertaHabilitado, titulo: resumo.dados.status === "CANCELADO" ? "Viagem cancelada" : "Resumo da sua viagem",
         mensagem: "Consulte a situação atualizada do atendimento no painel do motorista.", dados } });
-      if (alertaHabilitado) await tx.entregaNotificacao.create({ data: { notificacaoId: notificacao.id, canal: "EMAIL", destino: resumo.dados.email,
+      if (emailHabilitado) await tx.entregaNotificacao.create({ data: { notificacaoId: notificacao.id, canal: "EMAIL", destino: resumo.dados.email,
         chaveDeduplicacao: `email:${chave}`, agendadaPara: agora } });
+      await enfileirarWhatsApp(tx, notificacao.id);
       await tx.resumoMotorista.update({ where: { id: estado.id }, data: { hashAgendado: resumo.hash, sequencia } });
     });
     cursor = trechos.length === 100 ? trechos[trechos.length - 1].id : undefined;
@@ -48,6 +51,7 @@ export async function enviarEmailResumo(email: EmailResumo) {
   if (!resultado.accepted?.length) throw new Error("SMTP não aceitou o destinatário");
 }
 export async function processarEmailsMotorista(agora = new Date(), enviar = enviarEmailResumo) {
+  if (process.env.RESUMO_MOTORISTA_EMAIL_ENABLED !== "true") return;
   const painel = configuracaoResumo();
   if (!painel) return;
   const inicio = Date.now();
@@ -72,8 +76,8 @@ export async function processarEmailsMotorista(agora = new Date(), enviar = envi
       const dados = entrega.notificacao.dados as { trechoId?: string; alocacao?: string; hash?: string } | null;
       const atual = instante();
       const resumo = dados?.trechoId && ["VEICULO", "EXTRA"].includes(dados.alocacao ?? "")
-        ? await obterResumo(prisma, dados.trechoId, dados.alocacao as AlocacaoVeiculo) : null;
-      if (!resumo || !dentroDoPrazo(resumo, atual) || !podeReceber(resumo, atual) || !entrega.notificacao.alertaHabilitado ||
+        ? await obterResumo(prisma, dados.trechoId, dados.alocacao as AlocacaoVeiculo, atual) : null;
+      if (!resumo || !dentroDoPrazo(resumo, atual) || !resumo.dados.confirmacoesEncerradas || !podeReceber(resumo, atual) || !entrega.notificacao.alertaHabilitado ||
         resumo.hash !== dados?.hash || resumo.dados.usuarioId !== entrega.notificacao.usuarioId || resumo.dados.email !== entrega.destino ||
         atual.getTime() - entrega.notificacao.criadoEm.getTime() > 15 * MINUTO) {
         await prisma.entregaNotificacao.updateMany({ where: trava, data: { status: "CANCELADA", processandoDesdeEm: null, ultimoErro: "RESUMO_DESATUALIZADO_OU_DESABILITADO" } });

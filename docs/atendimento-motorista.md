@@ -21,7 +21,7 @@ O motorista consulta seus atendimentos, passageiros e paradas, registra embarque
 
 Sem filtros inclui histórico, ordenado por saída e ID. Nunca inclui rascunhos ou atendimentos de outro motorista. Uma página cheia pode ter continuação; consultar a próxima até retornar menos itens que o limite. A volta após meia-noite aparece no dia seguinte.
 
-Preserva os campos anteriores e acrescenta `viagem.rotaId`, `iniciadoEm`, `concluidoEm`, `alocacao` (`VEICULO` ou `EXTRA`) e `veiculo` com ID, identificação, placa, tipo e capacidade cadastral do veículo correspondente. A capacidade cadastral não substitui a capacidade copiada para o trecho na alocação. Operador e estudante recebem 403 nessa rota própria.
+Preserva os campos anteriores e acrescenta `viagem.rotaId`, `iniciadoEm`, `concluidoEm`, `alocacao` (`VEICULO` ou `EXTRA`) e `veiculo` com ID, identificação, placa, tipo e capacidade cadastral do veículo correspondente. O campo `capacidade` na raiz contém a capacidade da alocação no trecho. A capacidade cadastral não substitui a capacidade copiada para o trecho na alocação. Operador e estudante recebem 403 nessa rota própria.
 
 ## Resumo por parada
 
@@ -33,6 +33,7 @@ Campos do objeto:
 - `viagem`: `id`, `rotaId`, `nomeRota`, `turno`;
 - `alocacao`: `VEICULO`, `EXTRA` ou `null`;
 - `geradoEm`: instante da consulta; `confirmacoesEncerradas`: prazo ultrapassado, inscrições suspensas ou trecho fora de ABERTO;
+- `capacidade` e `vagas`: capacidade reservada da alocação e capacidade menos confirmados (mínimo zero); para operador, capacidade somada dos dois veículos. Vagas não são uma contagem de assentos livres em tempo real após desembarques.
 - `totais`: `confirmados`, `embarcados`, `semEmbarque`;
 - `paradas`: ID, ordem, nome, cidade, endereço, referência e as contagens abaixo.
 
@@ -50,7 +51,7 @@ Retorna todas as paradas ativas na ordem publicada do trecho, inclusive as com c
 
 Uma parada pode estar sem movimento para o ônibus e ter passageiros para a van. O motorista pode dispensar a parada intermediária quando `podeDispensar` for verdadeiro. Origem e destino permanecem obrigatórios. Consultar novamente antes de decidir: confirmações tardias do operador podem mudar essa indicação. O campo não registra uma dispensa executada, não remove a parada e não determina desvios de trânsito. Desembarque é previsto, não um registro de desembarque real. Após a conclusão, `semEmbarque` não deve ser apresentado como pessoas ainda aguardando transporte.
 
-O resumo é recalculado a cada consulta, com os dados persistidos. Atualizar ao abrir ou retomar o atendimento, depois de registrar embarque e periodicamente enquanto a tela estiver ativa, para refletir transições automáticas; oferecer atualização manual. Não inferir o status apenas pelo relógio: a execução automática depende de operador ativo e validações operacionais. Não há envio programado por WhatsApp/push nesta entrega. O resumo não contém nomes, CPF, telefone ou saldo; a lista nominal usa a rota própria.
+O resumo é recalculado a cada consulta, com os dados persistidos. Atualizar ao abrir ou retomar o atendimento, depois de registrar embarque e periodicamente enquanto a tela estiver ativa, para refletir transições automáticas; oferecer atualização manual. Não inferir o status apenas pelo relógio: a execução automática depende de operador ativo e validações operacionais. Resumos programados possuem canais opcionais de [e-mail de teste](resumo-motorista.md) e [WhatsApp de teste](whatsapp.md), dependentes de configuração. O resumo não contém nomes, CPF, telefone ou saldo; a lista nominal usa a rota própria.
 
 A dispensa usa o prazo persistido do trecho, inclusive o corte de duas horas antes da saída na volta noturna; nos demais casos, o corte é de uma hora. No instante exato do limite as confirmações ainda são permitidas. Trechos concluídos ou cancelados nunca permitem dispensa.
 
