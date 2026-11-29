@@ -101,6 +101,21 @@ test("Pix pendente não credita e repetição com a mesma chave não cria pedido
   assert.equal(r.solicitadaPor.id, aluno.usuarioId);
 });
 
+test("estudante pede depósito em dinheiro e só recebe o saldo quando o operador confirma", async () => {
+  const chave = randomUUID();
+  const pedido = await api("POST", "/carteira/recargas", aluno.usuarioId, { valor: "15.00", chaveIdempotencia: chave, formaPagamento: "DINHEIRO" });
+  assert.equal(pedido.status, 201, JSON.stringify(pedido.body));
+  assert.equal(pedido.body.formaPagamento, "DINHEIRO"); assert.equal(pedido.body.status, "PENDENTE");
+  assert.equal(await saldo(), "0.00");
+  assert.equal((await api("POST", "/carteira/recargas", aluno.usuarioId, { valor: "15.00", chaveIdempotencia: chave, formaPagamento: "DINHEIRO" })).body.id, pedido.body.id);
+  assert.equal((await api("POST", "/carteira/recargas", aluno.usuarioId, { valor: "15.00", chaveIdempotencia: chave })).status, 409);
+  const pendentes = await api("GET", "/operador/recargas?status=PENDENTE", operador);
+  assert.ok(pendentes.body.dados.some((x: any) => x.id === pedido.body.id && x.formaPagamento === "DINHEIRO"));
+  assert.equal((await aprovar(pedido.body.id)).status, 200);
+  assert.equal(await saldo(), "15.00");
+  assert.equal((await api("POST", "/carteira/recargas", aluno.usuarioId, { valor: "1.00", chaveIdempotencia: randomUUID(), formaPagamento: "CARTAO" })).status, 400);
+});
+
 test("aprovação credita uma vez e registra notificação e responsáveis", async () => {
   const r = await pix("10.10"); const chave = randomUUID();
   assert.equal((await aprovar(r.id, chave)).status, 200);

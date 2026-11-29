@@ -20,7 +20,7 @@ carteiraRouter.post("/pix", responder(async req => pix.solicitarPix((await propr
 carteiraRouter.get("/pix/:id", responder(async req => { await propria(req); return pix.consultarPix(s.idSchema.parse(req.params.id), req.usuarioId!); }));
 carteiraRouter.get("/extrato", responder(async (req) => service.extrato((await propria(req)).id, s.paginaSchema.parse(req.query))));
 carteiraRouter.get("/recargas", responder(async (req) => service.listarRecargas(s.recargasFiltroSchema.parse(req.query), (await propria(req)).id)));
-carteiraRouter.post("/recargas", responder(async (req) => service.solicitarRecarga((await propria(req)).id, req.usuarioId!, s.recargaSchema.parse(req.body)), 201));
+carteiraRouter.post("/recargas", responder(async (req) => service.solicitarRecarga((await propria(req)).id, req.usuarioId!, s.solicitacaoRecargaSchema.parse(req.body)), 201));
 carteiraRouter.get("/notificacoes", responder(async (req) => { await propria(req); return service.notificacoes(req.usuarioId!, s.paginaSchema.parse(req.query)); }));
 
 operadorCarteiraRouter.use(verificarToken, exigirOperador);
