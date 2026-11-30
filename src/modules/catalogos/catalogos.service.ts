@@ -3,13 +3,17 @@ import { prisma } from "../../../lib/prisma";
 import { HttpError } from "../../shared/errors/http-error";
 import { executarTransacao } from "../carteira/carteira.financeiro";
 import * as s from "./catalogos.schemas";
+import { validarSequenciaRota } from "../viagens/viagens.service";
 
 export type Catalogo = "rotas" | "cidades";
 type Tx = Prisma.TransactionClient;
-const paradas = { orderBy: { ordem: "asc" as const }, include: { pontoParada: true } };
+const paradas = { orderBy: [{ sentido: "asc" as const }, { ordem: "asc" as const }], include: { pontoParada: true } };
+type Sentido = "IDA" | "VOLTA";
+const idsDoSentido = (lista: { sentido: Sentido; pontoParadaId: string }[], sentido: Sentido) =>
+  lista.filter(p => p.sentido === sentido).map(p => p.pontoParadaId);
+const linhas = (rotaId: string, ids: string[], sentido: Sentido) => ids.map((pontoParadaId, i) => ({ rotaId, pontoParadaId, ordem: i + 1, sentido }));
 const alvo = (tipo: Catalogo, id: string) => tipo === "rotas" ? { rotaId: id } : { cidadeId: id };
 const json = (dados: object): Prisma.InputJsonObject => JSON.parse(JSON.stringify(dados));
-const normalizar = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 function transacao<T>(operadorId: string, fn: (tx: Tx) => Promise<T>) {
   return executarTransacao(prisma, async tx => {
     const op = await tx.usuario.findUnique({ where: { id: operadorId }, select: { perfil: true, status: true, bloqueioDisciplinarAte: true } });
@@ -22,13 +26,10 @@ async function obter(tx: Pick<Tx, "rota" | "cidade">, tipo: Catalogo, id: string
   if (!registro) throw new HttpError(404, "Cadastro não encontrado");
   return registro;
 }
-async function validarPontos(tx: Tx, ids: string[]) {
+async function validarPontos(tx: Tx, ids: string[], sentido: Sentido = "IDA") {
   const pontos = await tx.pontoParada.findMany({ where: { id: { in: ids }, ativo: true } });
-  if (ids.length < 3 || pontos.length !== ids.length) throw new HttpError(409, "Informe ao menos três pontos distintos e ativos");
-  const primeiros = ids.slice(0, 2).map(id => pontos.find(p => p.id === id)!);
-  if (normalizar(primeiros[0].nome) !== "prefeitura" || normalizar(primeiros[1].nome) !== "praca" || primeiros.some(p => normalizar(p.cidade) !== "pedro osorio")) {
-    throw new HttpError(409, "A rota deve iniciar em Prefeitura e Praça, em Pedro Osório, nesta ordem");
-  }
+  if (ids.length < 2 || pontos.length !== ids.length) throw new HttpError(409, "Informe ao menos dois pontos distintos e ativos");
+  validarSequenciaRota(ids.map(id => pontos.find(p => p.id === id)!), sentido);
 }
 async function auditar(tx: Tx, tipo: Catalogo, id: string, operadorId: string, motivo: string, anterior: object, novo: object) {
   await tx.alteracaoCatalogo.create({ data: { ...alvo(tipo, id), realizadaPorId: operadorId, motivo, dadosAnteriores: json(anterior), dadosNovos: json(novo) } });
@@ -38,9 +39,12 @@ export function criar(tipo: Catalogo, corpo: unknown, operadorId: string) {
     let novo;
     if (tipo === "cidades") novo = await tx.cidade.create({ data: s.cidadeSchema.parse(corpo) });
     else {
-      const { pontoIds, ...dados } = s.rotaSchema.parse(corpo);
+      const { pontoIds, pontoIdsVolta, ...dados } = s.rotaSchema.parse(corpo);
       await validarPontos(tx, pontoIds);
-      novo = await tx.rota.create({ data: { ...dados, paradas: { create: pontoIds.map((pontoParadaId, i) => ({ pontoParadaId, ordem: i + 1 })) } }, include: { paradas } });
+      if (pontoIdsVolta) await validarPontos(tx, pontoIdsVolta, "VOLTA");
+      const criada = await tx.rota.create({ data: dados });
+      await tx.rotaParada.createMany({ data: [...linhas(criada.id, pontoIds, "IDA"), ...linhas(criada.id, pontoIdsVolta ?? [], "VOLTA")] });
+      novo = await tx.rota.findUniqueOrThrow({ where: { id: criada.id }, include: { paradas } });
     }
     await auditar(tx, tipo, novo.id, operadorId, "Cadastro administrativo", {}, novo);
     return novo;
@@ -62,13 +66,20 @@ export function editar(tipo: Catalogo, id: string, corpo: unknown, operadorId: s
       const dados = s.editarCidadeSchema.parse(corpo); motivo = dados.motivo;
       novo = await tx.cidade.update({ where: { id }, data: { nome: dados.nome } });
     } else {
-      const { pontoIds, motivo: justificativa, ...dados } = s.editarRotaSchema.parse(corpo); motivo = justificativa;
+      const { pontoIds, pontoIdsVolta, motivo: justificativa, ...dados } = s.editarRotaSchema.parse(corpo); motivo = justificativa;
       const atual = await tx.rota.findUniqueOrThrow({ where: { id }, include: { paradas } });
-      const mudouPontos = pontoIds !== undefined && JSON.stringify(pontoIds) !== JSON.stringify(atual.paradas.map(p => p.pontoParadaId));
+      const mudouIda = pontoIds !== undefined && JSON.stringify(pontoIds) !== JSON.stringify(idsDoSentido(atual.paradas, "IDA"));
+      const mudouVolta = pontoIdsVolta !== undefined && JSON.stringify(pontoIdsVolta ?? []) !== JSON.stringify(idsDoSentido(atual.paradas, "VOLTA"));
+      const mudouPontos = mudouIda || mudouVolta;
       if (pontoIds) await validarPontos(tx, pontoIds);
-      if (mudouPontos) {
-        await tx.rotaParada.deleteMany({ where: { rotaId: id } });
-        await tx.rotaParada.createMany({ data: pontoIds!.map((pontoParadaId, i) => ({ rotaId: id, pontoParadaId, ordem: i + 1 })) });
+      if (pontoIdsVolta) await validarPontos(tx, pontoIdsVolta, "VOLTA");
+      if (mudouIda) {
+        await tx.rotaParada.deleteMany({ where: { rotaId: id, sentido: "IDA" } });
+        await tx.rotaParada.createMany({ data: linhas(id, pontoIds!, "IDA") });
+      }
+      if (mudouVolta) {
+        await tx.rotaParada.deleteMany({ where: { rotaId: id, sentido: "VOLTA" } });
+        if (pontoIdsVolta) await tx.rotaParada.createMany({ data: linhas(id, pontoIdsVolta, "VOLTA") });
       }
       novo = await tx.rota.update({ where: { id }, data: dados, include: { paradas } });
       if (mudouPontos || (dados.nome !== undefined && dados.nome !== anterior.nome)) {
@@ -85,7 +96,9 @@ export function alterarStatus(tipo: Catalogo, id: string, corpo: unknown, operad
     const anterior = await obter(tx, tipo, id);
     if (tipo === "rotas" && ativo) {
       const rota = await tx.rota.findUniqueOrThrow({ where: { id }, include: { paradas } });
-      await validarPontos(tx, rota.paradas.map(p => p.pontoParadaId));
+      await validarPontos(tx, idsDoSentido(rota.paradas, "IDA"));
+      const volta = idsDoSentido(rota.paradas, "VOLTA");
+      if (volta.length) await validarPontos(tx, volta, "VOLTA");
     }
     const novo = tipo === "rotas" ? await tx.rota.update({ where: { id }, data: { ativa: ativo }, include: { paradas } })
       : await tx.cidade.update({ where: { id }, data: { ativa: ativo } });

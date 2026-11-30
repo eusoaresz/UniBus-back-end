@@ -12,7 +12,7 @@ Bases `/api/v1/rotas` e `/api/v1/cidades`, restritas a operador ativo. Ambas ofe
 }
 ```
 
-O array pontoIds define a ordem da ida. Exige de 3 a 100 pontos distintos, existentes e ativos. Os dois primeiros devem ser Prefeitura e Praça, em Pedro Osório, nesta ordem. A validação desses nomes ignora acentos e diferenças entre maiúsculas e minúsculas. A volta é invertida ao criar ou revisar a viagem; não existe outra lista de pontos para a volta no catálogo.
+O array pontoIds define a ordem da ida. Exige de 2 a 100 pontos distintos, existentes e ativos. O primeiro ponto deve ficar em Pedro Osório e o último fora dele (destino); os nomes e as paradas intermediárias são livres. A comparação da cidade ignora acentos e diferenças entre maiúsculas e minúsculas. O campo opcional pontoIdsVolta define as paradas da volta, em ordem (de 2 a 100 pontos distintos e ativos): deve começar fora de Pedro Osório e terminar nele. Serve quando a volta passa por outros pontos ou pelo outro lado da rua. Sem pontoIdsVolta (ou com null na edição), a volta é a ida invertida. Um mesmo local visitado duas vezes na volta precisa de dois pontos cadastrados. As paradas retornam com o campo sentido (IDA ou VOLTA). Requer a migração 20261130000100_rota_ida_volta.
 
 Nome tem de 2 a 150 caracteres e é único conforme a restrição existente no banco. Descrição é opcional, aceita null e, quando preenchida, tem de 2 a 1000 caracteres. O cadastro nasce ativo. PATCH recebe nome, descricao e/ou pontoIds, com motivo obrigatório de 3 a 1000 caracteres. Não permite alterar ativo diretamente; use a rota de status.
 

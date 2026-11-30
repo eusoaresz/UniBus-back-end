@@ -33,33 +33,47 @@ function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 }
 
+// A ida sai de Pedro Osório (primeira parada) e chega fora dele (última); a volta faz o caminho contrário.
+// As paradas do meio são livres. Usada no cadastro da rota e no planejamento/geração das viagens.
+export function validarSequenciaRota(pontos: { cidade: string }[], sentido: "IDA" | "VOLTA" = "IDA") {
+  const trecho = sentido === "IDA" ? "A ida" : "A volta";
+  if (pontos.length < 2) throw new HttpError(409, `${trecho} precisa de ao menos duas paradas ativas`);
+  const emPedroOsorio = (ponto: { cidade: string }) => normalizar(ponto.cidade) === "pedro osorio";
+  const [inicio, fim] = [pontos[0], pontos[pontos.length - 1]];
+  if (sentido === "IDA" ? !emPedroOsorio(inicio) || emPedroOsorio(fim) : emPedroOsorio(inicio) || !emPedroOsorio(fim)) {
+    throw new HttpError(409, sentido === "IDA"
+      ? "A ida deve começar em Pedro Osório e terminar fora dele"
+      : "A volta deve começar fora de Pedro Osório e terminar em Pedro Osório");
+  }
+}
+
 export async function consultarRota(tx: Prisma.TransactionClient, id: string) {
   const rota = await tx.rota.findUnique({
     where: { id },
     select: { nome: true, ativa: true, paradas: {
-      orderBy: { ordem: "asc" }, select: { pontoParada: {
+      orderBy: { ordem: "asc" }, select: { sentido: true, pontoParada: {
         select: { id: true, nome: true, cidade: true, endereco: true, referencia: true, ativo: true },
       } },
     } },
   });
   if (!rota) throw new HttpError(404, "Rota não encontrada");
   if (!rota.ativa) throw new HttpError(409, "A rota está inativa");
-  const pontos = rota.paradas.map((parada) => parada.pontoParada);
-  if (pontos.length < 3 || pontos.some((ponto) => !ponto.ativo)) {
-    throw new HttpError(409, "A rota precisa de Prefeitura, Praça e pelo menos uma parada de destino, todas ativas");
-  }
-  if (normalizar(pontos[0].nome) !== "prefeitura" || normalizar(pontos[1].nome) !== "praca" ||
-      pontos.slice(0, 2).some((ponto) => normalizar(ponto.cidade) !== "pedro osorio")) {
-    throw new HttpError(409, "A rota deve começar em Prefeitura e Praça, em Pedro Osório, nesta ordem");
-  }
-  return { nome: rota.nome, pontos };
+  if (rota.paradas.some((parada) => !parada.pontoParada.ativo)) throw new HttpError(409, "Todas as paradas da rota precisam estar ativas");
+  const pontos = rota.paradas.filter((parada) => parada.sentido === "IDA").map((parada) => parada.pontoParada);
+  const voltaPropria = rota.paradas.filter((parada) => parada.sentido === "VOLTA").map((parada) => parada.pontoParada);
+  validarSequenciaRota(pontos);
+  if (voltaPropria.length) validarSequenciaRota(voltaPropria, "VOLTA");
+  // Sem paradas próprias de volta, a volta é a ida invertida.
+  return { nome: rota.nome, pontos, pontosVolta: voltaPropria.length ? voltaPropria : [...pontos].reverse() };
 }
 
-export function dadosTrechos(dados: DadosRascunho, pontos: Awaited<ReturnType<typeof consultarRota>>["pontos"]) {
+type Pontos = Awaited<ReturnType<typeof consultarRota>>["pontos"];
+
+export function dadosTrechos(dados: DadosRascunho, pontos: Pontos, pontosVolta: Pontos = [...pontos].reverse()) {
   return dados.trechos.map((trecho) => {
     const saida = new Date(trecho.saidaPrevistaEm);
     const limite = limiteConfirmacao(saida, dados.turno, trecho.sentido);
-    const ordenados = trecho.sentido === "IDA" ? pontos : [...pontos].reverse();
+    const ordenados = trecho.sentido === "IDA" ? pontos : pontosVolta;
     return {
       sentido: trecho.sentido,
       saidaPrevistaEm: saida,
@@ -81,7 +95,7 @@ export function criarRascunho(dados: DadosRascunho, operadorId: string) {
       data: {
         data: new Date(dados.data), turno: dados.turno, rotaId: dados.rotaId,
         nomeRota: rota.nome, criadaPorId: operadorId,
-        trechos: { create: dadosTrechos(dados, rota.pontos) },
+        trechos: { create: dadosTrechos(dados, rota.pontos, rota.pontosVolta) },
       },
       select: viagemSelect,
     });
@@ -115,7 +129,7 @@ export function editarRascunho(id: string, dados: z.infer<typeof editarViagemRas
     const participacoes = await tx.participacaoTrecho.count({ where: { trecho: { viagemId: id } } });
     if (participacoes > 0) throw new HttpError(409, "Rascunho com participações exige análise antes de alteração");
     const rota = await consultarRota(tx, dados.rotaId);
-    const trechos = dadosTrechos(dados, rota.pontos);
+    const trechos = dadosTrechos(dados, rota.pontos, rota.pontosVolta);
     for (const trecho of trechos) {
       const anterior = atual.trechos.find((t) => t.sentido === trecho.sentido)!;
       await tx.paradaTrecho.deleteMany({ where: { trechoId: anterior.id } });

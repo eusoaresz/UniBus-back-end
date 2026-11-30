@@ -75,7 +75,7 @@ Lançamentos automáticos têm `realizadaPorId: null`, motivo identificando a St
 
 Uma rotina independente roda a cada 30 segundos e consulta até 20 pagamentos vencidos para conferência. Pendentes são reagendados para consulta em cinco minutos; aprovados são verificados diariamente por até 90 dias após criação. O webhook continua necessário para atualização rápida e eventos fora dessa janela. Servidor suspenso não executa a rotina.
 
-Eventos fora de ordem consultam o estado atual da Stripe. Cancelamento confirmado cancela a recarga sem crédito. Falha de tentativa não significa necessariamente cancelamento definitivo do PaymentIntent; ele pode aguardar nova tentativa.
+Eventos fora de ordem consultam o estado atual da Stripe. Cancelamento confirmado cancela a recarga sem crédito. O Pix vence 30 minutos após gerado, mas a Stripe apenas devolve o pagamento para aguardando; por isso a conciliação cancela na Stripe o pagamento de recarga ainda pendente após 35 minutos da criação, e a recarga passa a CANCELADA sem crédito. Se o pagamento entrar nesse intervalo, a Stripe recusa o cancelamento e a conciliação seguinte credita. Falha de tentativa não significa necessariamente cancelamento definitivo do PaymentIntent; ele pode aguardar nova tentativa.
 
 Devoluções/disputas, pagamento após cancelamento local e estouro do limite de saldo são sinalizados em `Pagamento.revisaoNecessaria`, com aviso aos operadores. Não há débito ou estorno financeiro automático nessas situações. O endpoint de estorno manual bloqueia recargas integradas para não confundir uma alteração de saldo com devolução bancária.
 

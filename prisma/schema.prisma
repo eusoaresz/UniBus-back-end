@@ -489,7 +489,9 @@ model PreferenciaCidade {
 model RotaParada {
   id String @id @default(uuid()) @db.Uuid
 
-  ordem Int
+  // IDA: Pedro Osório → destino. VOLTA: lista própria; se a rota não tiver, a volta é a ida invertida.
+  sentido SentidoTrecho @default(IDA)
+  ordem   Int
 
   criadoEm     DateTime @default(now()) @db.Timestamptz(3)
   atualizadoEm DateTime @updatedAt @db.Timestamptz(3)
@@ -500,8 +502,8 @@ model RotaParada {
   pontoParadaId String      @db.Uuid
   pontoParada   PontoParada @relation(fields: [pontoParadaId], references: [id], onDelete: Restrict)
 
-  @@unique([rotaId, pontoParadaId])
-  @@unique([rotaId, ordem])
+  @@unique([rotaId, sentido, pontoParadaId])
+  @@unique([rotaId, sentido, ordem])
   @@index([rotaId])
   @@index([pontoParadaId])
 }
@@ -617,6 +619,7 @@ model Viagem {
 
 model TrechoViagem {
   id String @id @default(uuid()) @db.Uuid
+  resumosMotorista ResumoMotorista[]
 
   sentido              SentidoTrecho
   status               StatusTrecho  @default(RASCUNHO)
@@ -1078,7 +1081,20 @@ model PreferenciasNotificacao {
   carteira Boolean @default(true)
   disciplina Boolean @default(true)
   operacao Boolean @default(true)
+  resumoMotoristaEmail Boolean @default(true)
   atualizadoEm DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model ResumoMotorista {
+  id String @id @default(uuid()) @db.Uuid
+  trechoId String @db.Uuid
+  trecho TrechoViagem @relation(fields: [trechoId], references: [id], onDelete: Restrict)
+  alocacao AlocacaoVeiculo
+  hashObservado String @db.VarChar(64)
+  hashAgendado String? @db.VarChar(64)
+  alteradoEm DateTime @db.Timestamptz(3)
+  sequencia Int @default(0)
+  @@unique([trechoId, alocacao])
 }
 
 model EntregaNotificacao {

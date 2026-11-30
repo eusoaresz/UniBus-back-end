@@ -25,7 +25,7 @@ export function alterarRotaPublicada(id: string, operadorId: string, dados: z.in
       "Resolução deve pertencer a uma participação ativa desta viagem", 400);
 
     for (const trecho of viagem.trechos) {
-      const pontos = trecho.sentido === "IDA" ? rota.pontos : [...rota.pontos].reverse();
+      const pontos = trecho.sentido === "IDA" ? rota.pontos : rota.pontosVolta;
       const planos = trecho.participacoes.map((p) => {
         const resolucao = dados.resolucoes.find((r) => r.participacaoId === p.id);
         if (resolucao?.acao === "CANCELAR") return { p, cancelamento: resolucao.motivo, origem: 0, destino: 0 };
