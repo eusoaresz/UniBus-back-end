@@ -1082,6 +1082,10 @@ model PreferenciasNotificacao {
   disciplina Boolean @default(true)
   operacao Boolean @default(true)
   resumoMotoristaEmail Boolean @default(true)
+  whatsappAtivado Boolean @default(false)
+  whatsappNumero String? @unique
+  whatsappAutorizadoEm DateTime? @db.Timestamptz(3)
+  whatsappMensagemEm DateTime? @db.Timestamptz(3)
   atualizadoEm DateTime @updatedAt @db.Timestamptz(3)
 }
 
@@ -1107,6 +1111,7 @@ model EntregaNotificacao {
   tentativas            Int              @default(0)
   proximaTentativaEm    DateTime?        @db.Timestamptz(3)
   processandoDesdeEm    DateTime?        @db.Timestamptz(3)
+  statusProvedor        String?
   identificadorProvedor String?
   ultimoErro            String?
   agendadaPara          DateTime         @default(now()) @db.Timestamptz(3)
@@ -1263,4 +1268,9 @@ model AlteracaoAviso {
   criadoEm DateTime @default(now()) @db.Timestamptz(3)
   @@index([avisoId, criadoEm])
   @@index([realizadaPorId])
+}
+
+model LimiteWhatsApp {
+  dia String @id
+  quantidade Int @default(0)
 }

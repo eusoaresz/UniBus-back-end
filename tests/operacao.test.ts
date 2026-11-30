@@ -896,6 +896,9 @@ test("resumo separa onibus e extra, ignora espera e cancelados e atualiza embarq
   const normal = await resumo(v.motorista.usuarioId), reforco = await resumo(extra.usuarioId), geral = await resumo(operadorId);
   assert.deepEqual(normal.totais, { confirmados: 1, embarcados: 0, semEmbarque: 1 });
   assert.equal(normal.alocacao, "VEICULO");
+  assert.equal(normal.capacidade, 1); assert.equal(normal.vagas, 0);
+  assert.equal(reforco.capacidade, 1); assert.equal(reforco.vagas, 0);
+  assert.equal(geral.capacidade, 2); assert.equal(geral.vagas, 0);
   assert.equal(reforco.alocacao, "EXTRA");
   assert.equal(geral.alocacao, null);
   assert.equal(geral.totais.confirmados, 2);

@@ -1,3 +1,4 @@
+import { inscreverWhatsApp } from "./whatsapp";
 import { Router } from "express";
 import { verificarToken, exigirOperador } from "../../shared/middlewares/auth";
 import * as controller from "./notificacoes.controller";
@@ -14,6 +15,16 @@ import { limitarTentativas } from "../../shared/middlewares/rate-limit";
 
 const router = Router();
 router.use(verificarToken);
+router.get("/whatsapp/inscricao", async (req: ReqUsuario, res) => {
+  const p = await prisma.preferenciasNotificacao.findUnique({ where: { usuarioId: req.usuarioId! },
+    select: { whatsappAtivado: true, whatsappAutorizadoEm: true, whatsappMensagemEm: true } });
+  res.json({ ativado: p?.whatsappAtivado ?? false, autorizadoEm: p?.whatsappAutorizadoEm ?? null,
+    janelaAberta: Boolean(p?.whatsappAtivado && p.whatsappMensagemEm && Date.now() - p.whatsappMensagemEm.getTime() < 24 * 3600000 - 30000) });
+});
+router.post("/whatsapp/inscricao", limitarTentativas(5), async (req: ReqUsuario, res) => {
+  const { aceitar } = z.strictObject({ aceitar: z.boolean() }).parse(req.body);
+  res.json(await inscreverWhatsApp(req.usuarioId!, aceitar));
+});
 router.get("/resumos-motorista/:id", async (req: ReqUsuario, res) => {
   const { alocacao } = z.strictObject({ alocacao: z.enum(["VEICULO", "EXTRA"]).default("VEICULO") }).parse(req.query);
   res.json(await consultarResumo(prisma, idSchema.parse(req.params.id), alocacao, { id: req.usuarioId!, perfil: req.usuarioPerfil! }));

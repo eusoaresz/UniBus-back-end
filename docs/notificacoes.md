@@ -52,7 +52,7 @@ Participações confirmadas recebem um lembrete na janela de 30 minutos antes da
 
 `novidades` está disponível para futuras publicações desse tema; não há fonte de promoções nem rota pública para criar notificações arbitrárias. O código central de registro aceita o tema para integração futura.
 
-Esta API fornece a central de notificações. Web Push acrescenta um aviso genérico no dispositivo, quando habilitado no servidor e autorizado no navegador, sem substituir a central. WhatsApp, e-mail de notificações, envio nativo Expo e silenciamento temporário não fazem parte desta entrega. O envio Web Push revalida as configurações antes de chamar o provedor e respeita entregas canceladas; mensagens já aceitas pelo provedor não podem ser recolhidas.
+Esta API fornece a central de notificações. Web Push acrescenta um aviso genérico no dispositivo, quando habilitado no servidor e autorizado no navegador, sem substituir a central. Motoristas também dispõem de [resumo por e-mail no Mailtrap](resumo-motorista.md) e [avisos e resumos por WhatsApp de teste](whatsapp.md), desativados por padrão. Envio nativo Expo, e-mail de todos os temas e silenciamento temporário não estão implementados. O envio Web Push revalida as configurações antes de chamar o provedor e respeita entregas canceladas; mensagens já aceitas pelo provedor não podem ser recolhidas.
 
 ## Migração e testes
 

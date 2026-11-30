@@ -1,6 +1,6 @@
 # Resumo de viagem por e-mail (Mailtrap)
 
-O backend reutiliza `lib/mailer.ts`, com SMTP fixo em `sandbox.smtp.mailtrap.io:2525`. Os resumos são capturados no Mailtrap, não entregues ao e-mail real do motorista. A recuperação de senha continua usando o mesmo transportador. Não foi adicionada integração WhatsApp.
+O backend reutiliza `lib/mailer.ts`, com SMTP fixo em `sandbox.smtp.mailtrap.io:2525`. Os resumos são capturados no Mailtrap, não entregues ao e-mail real do motorista. A recuperação de senha continua usando o mesmo transportador. O canal WhatsApp de teste é independente e está descrito em [whatsapp.md](whatsapp.md).
 
 ## Ativação
 
@@ -24,9 +24,9 @@ Usa também `MAILTRAP_USER`, `MAILTRAP_PASS` e `SMTP_FROM`. A nova chave de ativ
 ## Regras
 
 - Um ciclo roda aproximadamente a cada 30 segundos enquanto `src/server.ts` estiver executando.
-- O resumo inicial é gerado ao entrar na janela de uma hora antes da saída. Se o servidor iniciar já dentro dessa janela, gera o resumo nessa execução.
+- O resumo inicial é gerado após `limiteConfirmacaoEm` (estritamente depois), quando as inscrições estão suspensas ou o trecho está FECHADO. O prazo persistido contempla também a volta noturna com antecedência de duas horas. A saída ainda deve estar no futuro; reabrir confirmações invalida entregas pendentes.
 - Mudanças posteriores são agrupadas por cinco minutos contados da primeira alteração observada. A mensagem contém o estado completo e atualizado, não apenas as diferenças.
-- Mudanças de passageiros, nomes, embarques, ordem das paradas, rota, motorista, e-mail, veículo, capacidade e horário alteram a assinatura do resumo.
+- Mudanças de passageiros, nomes, origem/destino, registros de embarque, ordem das paradas, rota, motorista, e-mail, veículo, capacidade e horário alteram a assinatura do resumo.
 - Cancelamento de atendimento já acompanhado gera aviso sem lista de passageiros, sem esperar cinco minutos. Uma viagem cancelada antes de começar a ser acompanhada não produz resumo inicial.
 - O processamento para após início ou saída prevista. Não envia resumos de trechos concluídos ou vencidos.
 - Cada alocação tem seu próprio resumo: `VEICULO` para o ônibus principal, `EXTRA` para o veículo adicional. Só inclui participações confirmadas daquela alocação. Espera não consome vaga nem aparece como confirmação.
@@ -63,7 +63,7 @@ O Render gratuito pode suspender o serviço. O agendamento não roda quando o pr
 
 ## Teste pelo Bruno e Mailtrap
 
-Com um trecho publicado, motorista ativo, veículo e participações confirmadas, coloque a saída entre agora e uma hora à frente, respeitando as regras operacionais existentes. Não altere datas no banco para contornar validações.
+Com um trecho publicado, motorista ativo, veículo e participações confirmadas, aguarde o encerramento das confirmações, com saída ainda futura, respeitando as regras operacionais existentes. Não altere datas no banco para contornar validações.
 
 1. Consultar prévia (não envia e-mail):
 
@@ -88,3 +88,7 @@ Sem corpo. Retorna 202 indicando que o ciclo foi solicitado, não garantindo rec
 5. Desligar preferências ou trocar o motorista antes do envio e confirmar que a entrega antiga foi cancelada.
 
 Os testes em `tests/resumo-motorista.test.ts` usam PostgreSQL em memória e SMTP simulado. Não enviam mensagens externas nem alteram o Neon.
+
+## Conteúdo complementar
+
+O resumo inclui chegada prevista, confirmados, embarcados e contagens de embarque/desembarque por parada. Somente paradas intermediárias sem demanda de passageiros confirmados da alocação, após encerradas as confirmações, são indicadas como dispensáveis naquele instante. A indicação não dispensa a parada automaticamente: o motorista deve consultar a situação atual no painel antes de agir.
