@@ -86,7 +86,7 @@ export async function publicarTx(tx: Tx, id: string, atorId: string) {
     const ida = viagem.trechos.find((t) => t.sentido === "IDA")!;
     const volta = viagem.trechos.find((t) => t.sentido === "VOLTA")!;
     exigir(ida.chegadaPrevistaEm <= volta.saidaPrevistaEm, "Ida e volta não podem se sobrepor");
-    exigir(viagem.rota.ativa && viagem.rota.paradas.length >= 3 && viagem.rota.paradas.every((p) => p.pontoParada.ativo), "Rota ou paradas indisponíveis");
+    exigir(viagem.rota.ativa && viagem.rota.paradas.length >= 2 && viagem.rota.paradas.every((p) => p.pontoParada.ativo), "Rota ou paradas indisponíveis");
     for (const t of viagem.trechos) {
       exigir(t.status === "RASCUNHO" && t.saidaPrevistaEm > new Date(), "Trecho inválido para publicação");
       await semestreTx(tx, t.saidaPrevistaEm);

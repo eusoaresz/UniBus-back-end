@@ -59,7 +59,7 @@ export async function gerarViagensDasEscalas(agora = new Date()) {
           const trechos = dadosTrechos({ data: dia, turno: escala.turno, rotaId: escala.rotaId, trechos: [
             { sentido: "IDA", saidaPrevistaEm: saidaIda.toISOString(), chegadaPrevistaEm: chegadaIda.toISOString() },
             { sentido: "VOLTA", saidaPrevistaEm: saidaVolta.toISOString(), chegadaPrevistaEm: chegadaVolta.toISOString() },
-          ] }, rota.pontos);
+          ] }, rota.pontos, rota.pontosVolta);
           const viagem = await tx.viagem.create({ data: { data: new Date(dia), turno: escala.turno, rotaId: escala.rotaId,
             nomeRota: rota.nome, criadaPorId: operador.id, escalaSemanalId: escala.id, trechos: { create: trechos } },
           select: { id: true, trechos: { select: { id: true } } } });

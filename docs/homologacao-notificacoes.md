@@ -1,6 +1,6 @@
 # Homologação das notificações do motorista
 
-## Situação verificada em 29/11/2026
+## Primeira verificação em 29/11/2026
 
 Backend consultado: `https://unibus-back-end.onrender.com`.
 
@@ -38,3 +38,9 @@ Após atualizar as referências Git, `origin/main` estava em `f77df7e` e `origin
 - Frontend, backend e provedor validados em conjunto antes de marcar homologação concluída no Linear.
 
 Os testes locais simulam o provedor e usam PostgreSQL em memória. A suíte completa anterior passou em 297 testes; isso não substitui os critérios externos acima. Não marcar deploy, recebimento real, push ou pagamento de teste como concluídos sem evidência própria.
+
+## Atualização do repositório em 29/11/2026
+
+Nova consulta ao GitHub identificou `origin/dev` em `bebeb35` e `origin/main` em `884a7c0` (PR #33). Foram incorporados pelo time o cancelamento de Pix pendente após 35 minutos, pedidos de recarga em dinheiro pelo estudante e rotas com paradas próprias por sentido. Essas alterações foram integradas à branch `notificacoes-motorista`, preservando os recursos do PR #28, ainda pendente de merge.
+
+A migração `20261130000100_rota_ida_volta` acrescenta o sentido às paradas do catálogo. O frontend deve considerar `sentido` na leitura das paradas e `pontoIdsVolta` no cadastro; sem lista própria, a volta permanece a ida invertida. A incorporação na main não comprova o deploy no Render: conferir o commit publicado separadamente.

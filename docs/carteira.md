@@ -19,7 +19,7 @@ Prefixo `/api/v1`. Enviar `Authorization: Bearer <token>` e JSON. IDs e chaves d
 | GET | /carteira | Saldo próprio |
 | GET | /carteira/extrato | Extrato próprio |
 | GET | /carteira/recargas | Pedidos próprios |
-| POST | /carteira/recargas | Estudante: valor, chaveIdempotencia |
+| POST | /carteira/recargas | Estudante: valor, chaveIdempotencia e formaPagamento opcional (`PIX` padrão ou `DINHEIRO` para pagar na secretaria); fica pendente até o operador aprovar |
 | GET | /carteira/notificacoes | Avisos próprios dentro do aplicativo |
 | GET | /operador/carteiras | Operador: filtros nome ou cpf completo |
 | GET | /operador/carteiras/:estudanteId | Carteira do estudante |

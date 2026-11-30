@@ -70,17 +70,18 @@ export async function listarRecargas(filtro: z.infer<typeof schemas.recargasFilt
   return paginar(registros.map((r) => ({ ...r, pendentesDoEstudante: pendentes.find((p) => p.carteiraId === r.carteiraId)?._count._all ?? 0 })), pagina, limite);
 }
 
-export function solicitarRecarga(carteiraId: string, usuarioId: string, dados: z.infer<typeof schemas.recargaSchema>) {
+export function solicitarRecarga(carteiraId: string, usuarioId: string, dados: z.input<typeof schemas.solicitacaoRecargaSchema>) {
+  const formaPagamento = dados.formaPagamento ?? "PIX";
   return executarTransacao(prisma, async (tx) => {
     const estudante = await tx.estudante.findUnique({ where: { usuarioId }, select: { statusCadastro: true, carteira: { select: { id: true } } } });
     if (!estudante || !["APROVADO", "SUSPENSO"].includes(estudante.statusCadastro) || estudante.carteira?.id !== carteiraId) throw new HttpError(403, "Cadastro sem permissão para solicitar recarga");
     const chave = `recarga:${usuarioId}:${dados.chaveIdempotencia}`;
     const existente = await tx.recarga.findUnique({ where: { chaveIdempotencia: chave }, include: recargaInclude });
     if (existente) {
-      if (existente.carteiraId !== carteiraId || !existente.valor.eq(dados.valor) || existente.formaPagamento !== "PIX") throw new HttpError(409, "Chave utilizada com outros dados");
+      if (existente.carteiraId !== carteiraId || !existente.valor.eq(dados.valor) || existente.formaPagamento !== formaPagamento) throw new HttpError(409, "Chave utilizada com outros dados");
       return existente;
     }
-    return tx.recarga.create({ data: { carteiraId, valor: dados.valor, formaPagamento: "PIX", solicitadaPorId: usuarioId, chaveIdempotencia: chave }, include: recargaInclude });
+    return tx.recarga.create({ data: { carteiraId, valor: dados.valor, formaPagamento, solicitadaPorId: usuarioId, chaveIdempotencia: chave }, include: recargaInclude });
   });
 }
 

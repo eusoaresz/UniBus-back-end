@@ -117,15 +117,27 @@ export async function receberEvento(corpo: Buffer, assinatura: string) {
   return sincronizarPagamento(await stripe.consultar(referencia));
 }
 
+// O Pix vence 30 min após gerado, mas a Stripe só volta o pagamento para "aguardando"; sem cancelar aqui,
+// a recarga ficaria pendente para sempre. A folga cobre o tempo entre criar a recarga e gerar o QR.
+export const VENCIMENTO_PIX_MS = 35 * 60000;
+const AGUARDANDO_PAGAMENTO = ["requires_payment_method", "requires_confirmation", "requires_action"];
+
 export async function conciliarPagamentos() {
   if (!process.env.STRIPE_SECRET_KEY) return;
   const pendentes = await prisma.pagamento.findMany({ where: { ambiente: ambienteStripe(), referencia: { not: null },
     OR: [{ recarga: { status: "PENDENTE" } }, { recarga: { status: "APROVADA" }, criadoEm: { gte: new Date(Date.now() - 90 * 86400000) } }],
     revisaoNecessaria: false, proximaConsultaEm: { lte: new Date() } },
+    include: { recarga: { select: { status: true } } },
     orderBy: { proximaConsultaEm: "asc" }, take: 20 });
   for (const p of pendentes) {
     await prisma.pagamento.update({ where: { recargaId: p.recargaId }, data: { proximaConsultaEm: new Date(Date.now() + 5 * 60000) } });
-    try { await sincronizarPagamento(await stripe.consultar(p.referencia!)); }
+    try {
+      let atual = await stripe.consultar(p.referencia!);
+      // Se o pagamento entrar entre a consulta e o cancelamento, a Stripe recusa o cancelamento e a próxima conciliação credita.
+      if (p.recarga.status === "PENDENTE" && AGUARDANDO_PAGAMENTO.includes(atual.status) &&
+        Date.now() - p.criadoEm.getTime() > VENCIMENTO_PIX_MS) atual = await stripe.cancelar(atual.id);
+      await sincronizarPagamento(atual);
+    }
     catch { console.error("Falha ao conciliar pagamento", { recargaId: p.recargaId }); }
   }
 }

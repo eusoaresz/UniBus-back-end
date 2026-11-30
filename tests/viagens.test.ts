@@ -84,7 +84,7 @@ beforeEach(() => {
   falhasConcorrencia = 0; duplicada = false; alteracoes = []; criacao = undefined;
   registro = viagem();
   rota = { nome: "Centro", ativa: true, paradas: ["Prefeitura", "Praça", "Instituição"].map((nome, i) => ({
-    pontoParada: { id: `ponto-${i}`, nome, cidade: i < 2 ? "Pedro Osório" : "Pelotas", ativo: true, endereco: null, referencia: null },
+    sentido: "IDA", pontoParada: { id: `ponto-${i}`, nome, cidade: i < 2 ? "Pedro Osório" : "Pelotas", ativo: true, endereco: null, referencia: null },
   })) };
 });
 
@@ -146,6 +146,40 @@ test("rejeita rota inexistente, inativa, incompleta, com ponto inativo ou iníci
     assert.equal((await requisicao("POST", "", dados)).status, 409);
   }
   assert.equal(criacao, undefined);
+});
+
+test("rota pode ter qualquer nome e quantidade de paradas, desde que saia de Pedro Osório e chegue fora dele", async () => {
+  const original = structuredClone(rota);
+  const paradas = [["Prefeitura Municipal de Pedro Osório", "Pedro Osório"], ["Padaria Quiroga", "Pedro Osório"],
+    ["Ferragens CP", "Pedro Osório"], ["FAMED - UFPel", "Pelotas"], ["Michigan", "Pelotas"]];
+  rota = { ...original, paradas: paradas.map(([nome, cidade], i) => ({
+    sentido: "IDA", pontoParada: { id: `ponto-${i}`, nome, cidade, ativo: true, endereco: null, referencia: null } })) };
+  assert.equal((await requisicao("POST", "", dados)).status, 201);
+  assert.deepEqual(criacao.data.trechos.create[1].paradas.create.map((p: any) => p.nome),
+    ["Michigan", "FAMED - UFPel", "Ferragens CP", "Padaria Quiroga", "Prefeitura Municipal de Pedro Osório"]);
+  rota = { ...original, paradas: original.paradas.filter((_: unknown, i: number) => i !== 1) };
+  assert.equal((await requisicao("POST", "", dados)).status, 201);
+  rota = original;
+});
+
+test("volta usa as paradas próprias da rota quando existem, e o sentido delas é conferido", async () => {
+  const original = structuredClone(rota);
+  const ponto = (sentido: string, i: number, nome: string, cidade: string) =>
+    ({ sentido, pontoParada: { id: `${sentido}-${i}`, nome, cidade, ativo: true, endereco: null, referencia: null } });
+  const ida = [["Prefeitura Municipal", "Pedro Osório"], ["Padaria Quiroga", "Pedro Osório"], ["FAMED", "Pelotas"]]
+    .map(([nome, cidade], i) => ponto("IDA", i, nome, cidade));
+  const volta = [["CAVG", "Pelotas"], ["Posto Buffon 18", "Pelotas"], ["Posto Buffon 18 (retorno)", "Pelotas"], ["Prefeitura (lado oposto)", "Pedro Osório"]]
+    .map(([nome, cidade], i) => ponto("VOLTA", i, nome, cidade));
+  rota = { ...original, paradas: [...ida, ...volta] };
+  assert.equal((await requisicao("POST", "", dados)).status, 201);
+  const [trechoIda, trechoVolta] = criacao.data.trechos.create;
+  assert.deepEqual(trechoIda.paradas.create.map((p: any) => p.nome), ["Prefeitura Municipal", "Padaria Quiroga", "FAMED"]);
+  assert.deepEqual(trechoVolta.paradas.create.map((p: any) => p.nome),
+    ["CAVG", "Posto Buffon 18", "Posto Buffon 18 (retorno)", "Prefeitura (lado oposto)"]);
+  // Volta que termina fora de Pedro Osório é recusada.
+  rota = { ...original, paradas: [...ida, ...[...volta].reverse()] };
+  assert.equal((await requisicao("POST", "", dados)).status, 409);
+  rota = original;
 });
 
 test("conflito de unicidade retorna 409 e concorrência tem tentativas limitadas", async () => {

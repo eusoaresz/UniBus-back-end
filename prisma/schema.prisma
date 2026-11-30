@@ -489,7 +489,9 @@ model PreferenciaCidade {
 model RotaParada {
   id String @id @default(uuid()) @db.Uuid
 
-  ordem Int
+  // IDA: Pedro Osório → destino. VOLTA: lista própria; se a rota não tiver, a volta é a ida invertida.
+  sentido SentidoTrecho @default(IDA)
+  ordem   Int
 
   criadoEm     DateTime @default(now()) @db.Timestamptz(3)
   atualizadoEm DateTime @updatedAt @db.Timestamptz(3)
@@ -500,8 +502,8 @@ model RotaParada {
   pontoParadaId String      @db.Uuid
   pontoParada   PontoParada @relation(fields: [pontoParadaId], references: [id], onDelete: Restrict)
 
-  @@unique([rotaId, pontoParadaId])
-  @@unique([rotaId, ordem])
+  @@unique([rotaId, sentido, pontoParadaId])
+  @@unique([rotaId, sentido, ordem])
   @@index([rotaId])
   @@index([pontoParadaId])
 }
