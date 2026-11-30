@@ -20,11 +20,12 @@ export function meusAtendimentos(usuarioId: string, filtros: z.infer<typeof list
     orderBy: [{ saidaPrevistaEm: "asc" }, { id: "asc" }],
     select: { id: true, viagemId: true, sentido: true, status: true,
       saidaPrevistaEm: true, chegadaPrevistaEm: true, iniciadoEm: true, concluidoEm: true,
-      motoristaId: true, viagem: { select: { rotaId: true, nomeRota: true, turno: true } },
+      motoristaId: true, capacidade: true, capacidadeExtra: true, viagem: { select: { rotaId: true, nomeRota: true, turno: true } },
       veiculo: { select: veiculoSelect }, veiculoExtra: { select: veiculoSelect },
     } });
-    return trechos.map(({ motoristaId, veiculo, veiculoExtra, ...trecho }) => ({
+    return trechos.map(({ motoristaId, veiculo, veiculoExtra, capacidade, capacidadeExtra, ...trecho }) => ({
       ...trecho,
+      capacidade: motoristaId === motorista.id ? capacidade : capacidadeExtra,
       alocacao: motoristaId === motorista.id ? "VEICULO" : "EXTRA",
       veiculo: motoristaId === motorista.id ? veiculo : veiculoExtra,
     }));
@@ -64,13 +65,14 @@ export function resumoAtendimento(id: string, ator: Ator) {
     }
     const geradoEm = new Date();
     const confirmacoesEncerradas = trecho.status !== "ABERTO" || trecho.inscricoesSuspensas || geradoEm > trecho.limiteConfirmacaoEm;
+    const capacidade = alocacao === "VEICULO" ? trecho.capacidade ?? 0 : alocacao === "EXTRA" ? trecho.capacidadeExtra ?? 0 : (trecho.capacidade ?? 0) + (trecho.capacidadeExtra ?? 0);
     const emOperacao = ["ABERTO", "FECHADO", "EM_ANDAMENTO"].includes(trecho.status);
     return {
       trechoId: trecho.id, sentido: trecho.sentido, status: trecho.status,
       geradoEm, confirmacoesEncerradas,
       saidaPrevistaEm: trecho.saidaPrevistaEm, chegadaPrevistaEm: trecho.chegadaPrevistaEm,
       viagem: { id: trecho.viagemId, rotaId: trecho.viagem.rotaId, nomeRota: trecho.viagem.nomeRota, turno: trecho.viagem.turno },
-      alocacao,
+      alocacao, capacidade, vagas: Math.max(0, capacidade - participacoes.length),
       totais: { confirmados: participacoes.length, embarcados, semEmbarque: participacoes.length - embarcados },
       paradas: paradas.map((parada, indice) => {
         const contagem = contagens.get(parada.id)!;

@@ -1,3 +1,4 @@
+import { desafioWhatsApp, receberWhatsApp } from "./modules/notificacoes/whatsapp";
 import express from "express";
 import usuariosRouter from "./modules/usuarios/usuarios.routes";
 import authRouter from "./modules/auth/auth.routes";
@@ -29,6 +30,12 @@ app.post("/api/v1/pagamentos/stripe", express.raw({ type: "application/json", li
   const assinatura = req.get("stripe-signature");
   if (!assinatura || !Buffer.isBuffer(req.body)) { res.status(400).json({ erro: "Evento de pagamento inválido" }); return; }
   res.json(await receberEvento(req.body, assinatura));
+});
+app.get("/api/v1/notificacoes/whatsapp/webhook", (req, res) => {
+  res.type("text/plain").send(desafioWhatsApp(req.query));
+});
+app.post("/api/v1/notificacoes/whatsapp/webhook", express.raw({ type: "application/json", limit: "256kb" }), async (req, res) => {
+  res.json(await receberWhatsApp(req.body, req.get("x-hub-signature-256")));
 });
 app.use(express.json({ limit: "32kb" }));
 app.use("/api/v1/auth", authRouter);

@@ -50,6 +50,10 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/notificacoes`;
 });
 beforeEach(async () => {
+  process.env.WHATSAPP_ENABLED = "false";
+  await prisma.entregaNotificacao.updateMany({ where: { canal: "WHATSAPP" }, data: { status: "CANCELADA" } });
+  await prisma.preferenciasNotificacao.updateMany({ data: { whatsappAtivado: false, whatsappNumero: null } });
+  await prisma.limiteWhatsApp.deleteMany();
   process.env.RESUMO_MOTORISTA_EMAIL_ENABLED = "true";
   await prisma.trechoViagem.updateMany({ data: { status: "CONCLUIDO" } });
   await prisma.entregaNotificacao.updateMany({ where: { canal: "EMAIL" }, data: { status: "CANCELADA" } });
@@ -60,7 +64,7 @@ beforeEach(async () => {
   const viagem = await prisma.viagem.create({ data: { data: agora, turno: "MANHA", nomeRota: "Centro", criadaPor: { connect: { id: operador } }, rota: { create: { nome: `Rota ${contador}` } } } });
   const t = await prisma.trechoViagem.create({ data: { viagemId: viagem.id, sentido: "IDA", status: "ABERTO", motoristaId: m.id, motoristaExtraId: x.id,
     veiculoId: v.id, veiculoExtraId: van.id, capacidade: 3, capacidadeExtra: 2, saidaPrevistaEm: new Date(agora.getTime() + 50 * MINUTO),
-    chegadaPrevistaEm: new Date(agora.getTime() + 100 * MINUTO), limiteConfirmacaoEm: agora, limiteCancelamentoEm: agora } });
+    chegadaPrevistaEm: new Date(agora.getTime() + 100 * MINUTO), limiteConfirmacaoEm: new Date(agora.getTime() - 1), limiteCancelamentoEm: agora } });
   trecho = t.id;
   const origem = await prisma.pontoParada.create({ data: { nome: "Centro", cidade: "Pedro Osório" } });
   const destino = await prisma.pontoParada.create({ data: { nome: "Campus", cidade: "Pelotas" } });
@@ -150,7 +154,7 @@ test("HTML é escapado e dados fora da janela não geram e-mail", async () => {
   await prisma.usuario.update({ where: { id: p.estudante.usuarioId }, data: { nome: '<script>alert("x")</script>' } });
   const r = (await resumoService.obterResumo(prisma, trecho, "VEICULO"))!;
   assert.ok(resumoService.formatarResumo(r, agora, new URL(process.env.MOTORISTA_PAINEL_URL!)).html.includes("&lt;script&gt;"));
-  await prisma.trechoViagem.update({ where: { id: trecho }, data: { saidaPrevistaEm: new Date(agora.getTime() + 120 * MINUTO), chegadaPrevistaEm: new Date(agora.getTime() + 180 * MINUTO) } });
+  await prisma.trechoViagem.update({ where: { id: trecho }, data: { limiteConfirmacaoEm: new Date(agora.getTime() + 60 * MINUTO), saidaPrevistaEm: new Date(agora.getTime() + 120 * MINUTO), chegadaPrevistaEm: new Date(agora.getTime() + 180 * MINUTO) } });
   await fila.agendarResumosMotorista(agora); assert.equal(await prisma.resumoMotorista.count({ where: { trechoId: trecho } }), 0);
 });
 test("SMTP usa o Mailtrap com texto e HTML; resultado recusado não vira sucesso", async ctx => {
@@ -168,4 +172,163 @@ test("e-mail alterado e resumo vencido invalidam entregas antigas", async () => 
   await fila.processarEmailsMotorista(new Date(agora.getTime() + 16 * MINUTO), enviar);
   assert.equal(emails.length, 0);
   assert.equal(await prisma.entregaNotificacao.count({ where: { canal: "EMAIL", status: "PENDENTE" } }), 0);
+});
+
+// Integração de teste: todas as chamadas externas abaixo são simuladas.
+async function habilitarWhatsApp() {
+  Object.assign(process.env, { WHATSAPP_ENABLED: "true", WHATSAPP_AMBIENTE: "teste", WHATSAPP_NUMERO_TESTE_CONFIRMADO: "true",
+    WHATSAPP_NUMERO_ID: "123", WHATSAPP_CONTA_ID: "456", WHATSAPP_VERSAO: "v27.0", WHATSAPP_TOKEN: "teste",
+    WHATSAPP_SEGREDO: "segredo-local", WHATSAPP_VERIFICACAO: "verificacao-local", WHATSAPP_DESTINATARIOS: "5553999999999" });
+  const wa = await import("../src/modules/notificacoes/whatsapp");
+  await wa.inscreverWhatsApp(motorista, true);
+  return wa;
+}
+async function eventoWhatsApp(value: object, conta = "456") {
+  const wa = await import("../src/modules/notificacoes/whatsapp");
+  const { createHmac } = await import("node:crypto");
+  const corpo = Buffer.from(JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: conta,
+    changes: [{ field: "messages", value: { metadata: { phone_number_id: "123" }, ...value } }] }] }));
+  const assinatura = `sha256=${createHmac("sha256", process.env.WHATSAPP_SEGREDO!).update(corpo).digest("hex")}`;
+  return wa.receberWhatsApp(corpo, assinatura);
+}
+async function abrirJanela(texto = "Olá") {
+  return eventoWhatsApp({ messages: [{ from: "5553999999999", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: texto } }] });
+}
+async function criarAvisoWhatsApp() {
+  const aviso = await prisma.aviso.create({ data: { titulo: "Atenção", mensagem: "Horário atualizado", publicadoPorId: operador, publicoPerfil: "MOTORISTA" } });
+  return preferenciasService.registrarNotificacao(prisma, { usuarioId: motorista, tipo: "AVISO", tema: "AVISOS_OPERADOR",
+    titulo: aviso.titulo, mensagem: aviso.mensagem, avisoId: aviso.id, chaveDeduplicacao: `aviso-teste:${aviso.id}` });
+}
+test("resumo respeita prazo de duas horas e não fecha confirmações no instante limite", async () => {
+  await prisma.trechoViagem.update({ where: { id: trecho }, data: { saidaPrevistaEm: new Date(agora.getTime() + 120 * MINUTO), chegadaPrevistaEm: new Date(agora.getTime() + 180 * MINUTO), limiteConfirmacaoEm: agora } });
+  await fila.agendarResumosMotorista(agora);
+  assert.equal(await prisma.resumoMotorista.count({ where: { trechoId: trecho } }), 0);
+  await fila.agendarResumosMotorista(new Date(agora.getTime() + 1));
+  assert.equal(await prisma.resumoMotorista.count({ where: { trechoId: trecho } }), 2);
+});
+test("reabertura das confirmações cancela resumo pendente", async () => {
+  await fila.agendarResumosMotorista(agora);
+  await prisma.trechoViagem.update({ where: { id: trecho }, data: { limiteConfirmacaoEm: new Date(agora.getTime() + MINUTO) } });
+  await fila.processarEmailsMotorista(agora, enviar);
+  assert.equal(emails.length, 0);
+});
+test("parada com desembarque não é dispensável e destino altera assinatura", async () => {
+  await prisma.paradaTrecho.update({ where: { id: pontoDestino }, data: { ordem: 4 } });
+  const ponto = await prisma.pontoParada.create({ data: { nome: "Intermediária", cidade: "Pelotas" } });
+  const parada = await prisma.paradaTrecho.create({ data: { trechoId: trecho, pontoParadaId: ponto.id, ordem: 2, nome: "Intermediária", cidade: "Pelotas" } });
+  const antes = (await resumoService.obterResumo(prisma, trecho, "VEICULO", agora))!;
+  assert.equal(antes.dados.paradas.find(p => p.id === parada.id)?.podeDispensar, true);
+  assert.equal(antes.dados.paradas[0].podeDispensar, false);
+  await prisma.participacaoTrecho.update({ where: { id: participacao }, data: { destinoId: parada.id } });
+  const depois = (await resumoService.obterResumo(prisma, trecho, "VEICULO", agora))!;
+  assert.notEqual(antes.hash, depois.hash);
+  const movimento = depois.dados.paradas.find(p => p.id === parada.id)!;
+  assert.equal(movimento.desembarquesPrevistos, 1); assert.equal(movimento.podeDispensar, false);
+  assert.ok(resumoService.formatarResumo(depois, agora, new URL(process.env.MOTORISTA_PAINEL_URL!)).texto.includes("Intermediária: 0 embarque(s), 1 desembarque(s)"));
+});
+test("WhatsApp exige consentimento e mensagem recebida; desativação cancela fila", async () => {
+  const wa = await habilitarWhatsApp();
+  await criarAvisoWhatsApp();
+  assert.equal(await prisma.entregaNotificacao.count({ where: { canal: "WHATSAPP" } }), 0);
+  await abrirJanela(); await criarAvisoWhatsApp();
+  assert.equal(await prisma.entregaNotificacao.count({ where: { canal: "WHATSAPP", status: "PENDENTE" } }), 1);
+  await wa.inscreverWhatsApp(motorista, false);
+  assert.equal(await prisma.entregaNotificacao.count({ where: { canal: "WHATSAPP", status: "PENDENTE" } }), 0);
+});
+test("webhook rejeita assinatura inválida, ignora outra conta e SAIR impede novos envios", async () => {
+  const wa = await habilitarWhatsApp();
+  await assert.rejects(wa.receberWhatsApp(Buffer.from("{}"), `sha256=${"0".repeat(64)}`), /Assinatura/);
+  assert.equal(wa.desafioWhatsApp({ "hub.mode": "subscribe", "hub.verify_token": "verificacao-local", "hub.challenge": "12345" }), "12345");
+  await eventoWhatsApp({ messages: [{ from: "5553999999999", timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "Olá" } }] }, "789");
+  assert.equal((await prisma.preferenciasNotificacao.findUniqueOrThrow({ where: { usuarioId: motorista } })).whatsappMensagemEm, null);
+  await abrirJanela(); await criarAvisoWhatsApp(); await abrirJanela("SAIR"); await abrirJanela();
+  assert.equal((await prisma.preferenciasNotificacao.findUniqueOrThrow({ where: { usuarioId: motorista } })).whatsappAtivado, false);
+  assert.equal(await prisma.entregaNotificacao.count({ where: { canal: "WHATSAPP", status: "PENDENTE" } }), 0);
+});
+test("WhatsApp envia aviso uma vez e confirma leitura sem marcar notificação interna", async () => {
+  await habilitarWhatsApp(); await abrirJanela(); const n = await criarAvisoWhatsApp();
+  const worker = await import("../src/modules/notificacoes/whatsapp.fila"); let quantidade = 0;
+  const enviar = async (_d: string, texto: string) => { quantidade++; assert.ok(texto.includes("Horário atualizado")); return "wamid.teste"; };
+  await worker.processarWhatsApp(new Date(), enviar); await worker.processarWhatsApp(new Date(), enviar);
+  assert.equal(quantidade, 1);
+  await eventoWhatsApp({ statuses: [{ id: "wamid.teste", status: "read", recipient_id: "5553999999999" }] });
+  await eventoWhatsApp({ statuses: [{ id: "wamid.teste", status: "sent", recipient_id: "5553999999999" }] });
+  const entrega = await prisma.entregaNotificacao.findFirstOrThrow({ where: { notificacaoId: n.id, canal: "WHATSAPP" } });
+  assert.equal(entrega.statusProvedor, "read"); assert.equal((await prisma.notificacao.findUniqueOrThrow({ where: { id: n.id } })).lidaEm, null);
+});
+test("janela vencida e troca de telefone bloqueiam WhatsApp já enfileirado", async () => {
+  await habilitarWhatsApp(); await abrirJanela(); await criarAvisoWhatsApp();
+  await prisma.preferenciasNotificacao.update({ where: { usuarioId: motorista }, data: { whatsappMensagemEm: new Date(Date.now() - 24 * 3600000) } });
+  const worker = await import("../src/modules/notificacoes/whatsapp.fila"); let chamadas = 0;
+  const enviar = async () => { chamadas++; return "id"; };
+  await worker.processarWhatsApp(new Date(), enviar);
+  await abrirJanela(); await criarAvisoWhatsApp();
+  await prisma.usuario.update({ where: { id: motorista }, data: { telefone: "inválido" } });
+  await worker.processarWhatsApp(new Date(), enviar); assert.equal(chamadas, 0);
+});
+test("falha externa não é reenviada e limite diário impede tentativa adicional", async () => {
+  await habilitarWhatsApp(); await abrirJanela(); await criarAvisoWhatsApp();
+  const worker = await import("../src/modules/notificacoes/whatsapp.fila"); let chamadas = 0;
+  const enviar = async () => { chamadas++; throw new Error("segredo-externo"); };
+  await worker.processarWhatsApp(new Date(), enviar); await worker.processarWhatsApp(new Date(), enviar);
+  assert.equal(chamadas, 1);
+  const falha = await prisma.entregaNotificacao.findFirstOrThrow({ where: { canal: "WHATSAPP", status: "FALHOU" } });
+  assert.equal(falha.ultimoErro, "RESULTADO_INCERTO_SEM_REENVIO");
+  await prisma.limiteWhatsApp.update({ where: { dia: new Date().toISOString().slice(0, 10) }, data: { quantidade: 20 } });
+  await criarAvisoWhatsApp(); await worker.processarWhatsApp(new Date(), enviar); assert.equal(chamadas, 1);
+});
+test("resumo WhatsApp funciona sem email e não inclui nomes de passageiros", async () => {
+  await habilitarWhatsApp(); await abrirJanela(); process.env.RESUMO_MOTORISTA_EMAIL_ENABLED = "false";
+  await fila.agendarResumosMotorista(new Date());
+  const worker = await import("../src/modules/notificacoes/whatsapp.fila"); const mensagens: string[] = [];
+  await worker.processarWhatsApp(new Date(), async (_d, texto) => { mensagens.push(texto); return "wamid.resumo"; });
+  assert.equal(mensagens.length, 1); assert.ok(mensagens[0].includes("Confirmados: 1"));
+  assert.ok(mensagens[0].includes(`trechoId=${trecho}`)); assert.ok(!mensagens[0].includes("Ana Silva"));
+  assert.equal(await prisma.entregaNotificacao.count({ where: { canal: "EMAIL", status: "PENDENTE" } }), 0);
+});
+test("configuração WhatsApp incompleta não interrompe notificações internas", async () => {
+  await habilitarWhatsApp(); delete process.env.WHATSAPP_TOKEN;
+  const n = await criarAvisoWhatsApp(); assert.ok(n.id);
+});
+test("inscrição exige autenticação, perfil motorista e telefone permitido", async () => {
+  await habilitarWhatsApp();
+  assert.equal((await fetch(`${base}/whatsapp/inscricao`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"aceitar":true}' })).status, 401);
+  const wa = await import("../src/modules/notificacoes/whatsapp");
+  await assert.rejects(wa.inscreverWhatsApp(operador, true), /somente para motoristas/);
+  await prisma.usuario.update({ where: { id: motorista }, data: { telefone: "53988888888" } });
+  await assert.rejects(wa.inscreverWhatsApp(motorista, true), /não autorizado/);
+});
+
+test("cliente WhatsApp usa corpo e autenticação esperados sem envio externo", async ctx => {
+  const wa = await habilitarWhatsApp(); let chamadas = 0;
+  ctx.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    chamadas++; assert.equal(url, "https://graph.facebook.com/v27.0/123/messages");
+    assert.equal((options.headers as Record<string, string>).Authorization, "Bearer teste");
+    const corpo = JSON.parse(String(options.body));
+    assert.equal(corpo.messaging_product, "whatsapp"); assert.equal(corpo.to, "5553999999999");
+    assert.deepEqual(corpo.text, { preview_url: false, body: "Teste" });
+    assert.equal(corpo.biz_opaque_callback_data, "entrega-local");
+    return new Response(JSON.stringify({ messages: [{ id: "wamid.mock" }] }), { status: 200 });
+  });
+  assert.equal(await wa.enviarWhatsApp("5553999999999", "Teste", "entrega-local"), "wamid.mock");
+  await assert.rejects(wa.enviarWhatsApp("5553888888888", "Teste", "id"), /DESTINO/);
+  assert.equal(chamadas, 1);
+});
+test("endpoint webhook conserva bytes assinados e não exige sessão de usuário", async () => {
+  await habilitarWhatsApp();
+  const { createHmac } = await import("node:crypto");
+  const corpo = JSON.stringify({ object: "whatsapp_business_account", entry: [] }, null, 2);
+  const assinatura = `sha256=${createHmac("sha256", process.env.WHATSAPP_SEGREDO!).update(corpo).digest("hex")}`;
+  const resposta = await fetch(`${base}/whatsapp/webhook`, { method: "POST", headers: { "Content-Type": "application/json", "X-Hub-Signature-256": assinatura }, body: corpo });
+  assert.equal(resposta.status, 200);
+  const desafio = await fetch(`${base}/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verificacao-local&hub.challenge=123`);
+  assert.equal(desafio.status, 200); assert.equal(await desafio.text(), "123");
+});
+
+test("aviso publicado antes do consentimento não é enviado como histórico", async () => {
+  await habilitarWhatsApp(); await abrirJanela(); const n = await criarAvisoWhatsApp();
+  await prisma.aviso.update({ where: { id: n.avisoId! }, data: { publicadoEm: new Date(Date.now() - 60000) } });
+  const worker = await import("../src/modules/notificacoes/whatsapp.fila"); let chamadas = 0;
+  await worker.processarWhatsApp(new Date(), async () => { chamadas++; return "id"; });
+  assert.equal(chamadas, 0);
 });

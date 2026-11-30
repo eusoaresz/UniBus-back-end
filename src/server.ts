@@ -1,3 +1,4 @@
+import { iniciarWhatsApp } from "./modules/notificacoes/whatsapp.fila";
 import app from "./app";
 import { iniciarOperacaoJob } from "./jobs/operacao.job";
 import { iniciarGeracaoViagensJob } from "./jobs/geracao-viagens.job";
@@ -15,3 +16,5 @@ iniciarGeracaoViagensJob();
 iniciarWebPushJob();
 iniciarPagamentos();
 iniciarResumosMotoristaJob();
+
+iniciarWhatsApp();
