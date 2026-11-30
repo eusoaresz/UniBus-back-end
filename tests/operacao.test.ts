@@ -497,6 +497,25 @@ test("troca preserva pontos ainda validos e bloqueia trecho iniciado ou resoluca
   await assert.rejects(apiRota.alterarRotaPublicada(v.id,operadorId,{rotaId:v.rotaId,motivo:"Voltar rota",resolucoes:[]}),/não iniciadas/);
 });
 
+test("mesma rota é reaplicada quando as paradas mudaram depois da publicação", async()=>{
+  const v=await publicar(),a=await aluno();const t=v.trechos[0];
+  const p=await inscricoes.inscrever(t.id,a.usuarioId,entrada(t));
+  const apiRota=await import("../src/modules/operacao/rota.service");
+  const dados={rotaId:v.rotaId!,motivo:"Paradas atualizadas",resolucoes:[]};
+  // A viagem de teste nasce com nomes de parada diferentes dos pontos, então a primeira reaplicação sincroniza.
+  await apiRota.alterarRotaPublicada(v.id,operadorId,dados);
+  await assert.rejects(apiRota.alterarRotaPublicada(v.id,operadorId,dados),/já usa as paradas atuais/);
+  const novo=await prisma.pontoParada.create({data:{nome:"Parada nova",cidade:"Pelotas"}});
+  const ultima=await prisma.rotaParada.aggregate({where:{rotaId:v.rotaId!,sentido:"IDA"},_max:{ordem:true}});
+  await prisma.rotaParada.create({data:{rotaId:v.rotaId!,pontoParadaId:novo.id,sentido:"IDA",ordem:ultima._max.ordem!+1}});
+  await apiRota.alterarRotaPublicada(v.id,operadorId,dados);
+  const ida=await prisma.paradaTrecho.findMany({where:{trechoId:t.id,ativa:true},orderBy:{ordem:"asc"}});
+  assert.equal(ida.at(-1)!.pontoParadaId,novo.id);
+  const atual=await prisma.participacaoTrecho.findUniqueOrThrow({where:{id:p.id},include:{origem:true}});
+  assert.equal(atual.status,"CONFIRMADA");assert.equal(atual.origem.ativa,true);
+  await assert.rejects(apiRota.alterarRotaPublicada(v.id,operadorId,dados),/já usa as paradas atuais/);
+});
+
 test("catálogos validam sequência, unicidade e permissões com histórico", async () => {
   const dados = { nome: `Catálogo ${++contador}`, pontoIds: pontos };
   const r = await catalogoApi("POST", "/rotas", dados);
