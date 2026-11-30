@@ -124,7 +124,7 @@ Antecipar a saída reduz o limite individual de estorno tardio ao menor prazo j�
 
 ## Troca de rota publicada
 
-`PATCH /api/v1/operacao/viagens/:id/rota`, exclusivo de operador ativo, altera ida e volta na mesma transação, mantendo a sequência inversa na volta. Exige viagem PROGRAMADA e ambos os trechos ABERTO ou FECHADO, antes das saídas previstas e sem início registrado.
+`PATCH /api/v1/operacao/viagens/:id/rota`, exclusivo de operador ativo, altera ida e volta na mesma transação, mantendo a sequência inversa na volta. Exige viagem PROGRAMADA e ambos os trechos ABERTO ou FECHADO, antes das saídas previstas e sem início registrado. O `rotaId` pode ser o da própria viagem quando as paradas da rota mudaram depois da publicação (reaplica as paradas atuais); se a viagem já estiver igual à rota, responde 409.
 
 ```json
 {
