@@ -478,7 +478,8 @@ test("troca conjunta cancela com estorno, realoca volta, preserva historico e re
   const idaPontos=await prisma.paradaTrecho.findMany({where:{trechoId:v.trechos[0].id,ativa:true},orderBy:{ordem:"asc"}});
   const voltaPontos=await prisma.paradaTrecho.findMany({where:{trechoId:v.trechos[1].id,ativa:true},orderBy:{ordem:"asc"}});
   assert.deepEqual(voltaPontos.map(p=>p.pontoParadaId),idaPontos.map(p=>p.pontoParadaId).reverse());
-  assert.equal((await (await request("GET",'/trechos/'+v.trechos[0].id,a.usuarioId)).json() as any).paradas.length,3);
+  const detalhe=await (await request("GET",'/trechos/'+v.trechos[0].id,a.usuarioId)).json() as any;
+  assert.equal(detalhe.paradas.length,3);assert.deepEqual(detalhe.paradas.map((p:any)=>p.pontoParadaId),idaPontos.map(p=>p.pontoParadaId));
   const b=await aluno();await assert.rejects(inscricoes.inscrever(v.trechos[0].id,b.usuarioId,entrada(v.trechos[0])),/Origem/);
   assert.equal((await request("PATCH",url,operadorId,dados)).status,409);
   assert.equal(await prisma.movimentacaoCarteira.count({where:{carteiraId:a.carteira!.id,tipo:"ESTORNO"}}),1);

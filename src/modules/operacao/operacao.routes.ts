@@ -45,7 +45,7 @@ router.get("/trechos", responder(async (req) => {
       limiteConfirmacaoEm: true, limiteCancelamentoEm: true, tarifa: true, capacidade: true, capacidadeExtra: true,
       inscricoesSuspensas: true,
       viagem: { select: { rotaId: true, nomeRota: true, turno: true } },
-      paradas: { where: { ativa: true }, orderBy: { ordem: "asc" }, select: { id: true, nome: true, cidade: true, ordem: true } },
+      paradas: { where: { ativa: true }, orderBy: { ordem: "asc" }, select: { id: true, pontoParadaId: true, nome: true, cidade: true, ordem: true } },
       _count: { select: { participacoes: { where: { status: "CONFIRMADA" } } } } },
   });
 }));
@@ -63,7 +63,7 @@ router.get("/trechos/:id", responder(async (req) => {
       motoristaExtra: { select: { usuario: { select: { nome: true } } } },
       veiculo: { select: { identificacao: true, placa: true, tipo: true } },
       veiculoExtra: { select: { identificacao: true, placa: true, tipo: true } },
-      paradas: { where: { ativa: true }, orderBy: { ordem: "asc" }, select: { id: true, nome: true, cidade: true, endereco: true, referencia: true, ordem: true } },
+      paradas: { where: { ativa: true }, orderBy: { ordem: "asc" }, select: { id: true, pontoParadaId: true, nome: true, cidade: true, endereco: true, referencia: true, ordem: true } },
       _count: { select: { participacoes: { where: { status: "CONFIRMADA" } } } } } });
   exigir(trecho, "Trecho não encontrado", 404);
   return { ...trecho, minhaParticipacao: req.usuarioPerfil === "ESTUDANTE"

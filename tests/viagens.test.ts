@@ -202,6 +202,14 @@ test("lista com filtros e paginação limitada", async () => {
   assert.equal(listagem.skip, 2);
   assert.equal(listagem.where.status, "RASCUNHO");
   assert.equal(listagem.where.data.toISOString(), "2026-11-02T00:00:00.000Z");
+  // Sem data: de hoje em diante, em ordem crescente e por turno. Histórico vem completo, do mais recente.
+  const servico = await import("../src/modules/viagens/viagens.service");
+  await servico.listarViagens({ pagina: 1, limite: 5 }, new Date("2026-11-30T02:00:00Z"));
+  assert.equal(listagem.where.data.gte.toISOString(), "2026-11-29T00:00:00.000Z");
+  assert.deepEqual(listagem.orderBy, [{ data: "asc" }, { turno: "asc" }, { id: "asc" }]);
+  await servico.listarViagens({ pagina: 1, limite: 5, status: "CONCLUIDA" });
+  assert.equal(listagem.where.data, undefined);
+  assert.deepEqual(listagem.orderBy, [{ data: "desc" }, { turno: "desc" }, { id: "asc" }]);
   for (const query of ["limite=101", "pagina=0", "status=INVALIDO", "rotaId=invalido", "data=2026-02-30", "nome=teste"]) {
     assert.equal((await requisicao("GET", `?${query}`)).status, 400);
   }

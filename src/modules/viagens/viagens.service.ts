@@ -109,11 +109,16 @@ export async function consultarViagem(id: string) {
   return viagemDto(viagem);
 }
 
-export async function listarViagens({ pagina, limite, data, ...filtros }: z.infer<typeof listarViagensSchema>) {
+// Sem filtro de data, a lista começa hoje e segue em ordem (Manhã → Tarde → Noite). Concluídas e
+// canceladas são histórico: vêm todas, da mais recente para a mais antiga.
+export async function listarViagens({ pagina, limite, data, ...filtros }: z.infer<typeof listarViagensSchema>, agora = new Date()) {
+  const historico = filtros.status === "CONCLUIDA" || filtros.status === "CANCELADA";
+  const hoje = new Date(`${agora.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}T00:00:00.000Z`);
+  const ordem = historico ? "desc" as const : "asc" as const;
   const viagens = await prisma.viagem.findMany({
-    where: { ...filtros, data: data ? new Date(data) : undefined },
+    where: { ...filtros, data: data ? new Date(data) : historico ? undefined : { gte: hoje } },
     skip: (pagina - 1) * limite, take: limite + 1,
-    orderBy: [{ data: "desc" }, { id: "desc" }], select: viagemSelect,
+    orderBy: [{ data: ordem }, { turno: ordem }, { id: "asc" }], select: viagemSelect,
   });
   return { dados: viagens.slice(0, limite).map(viagemDto), meta: { pagina, limite, temProxima: viagens.length > limite } };
 }
