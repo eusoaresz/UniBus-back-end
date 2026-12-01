@@ -54,6 +54,7 @@ test("somente operador altera dados pessoais, com auditoria e sem alterar cartei
   const me = await api("GET", "/usuarios/me", aluno);
   for (const campo of ["cpf", "senhaHash", "fotoChave"]) assert.equal(campo in me.body, false);
   assert.equal(me.body.estudante.cidadeOrigem.id, cidade);
+  assert.equal(me.body.estudante.unidadeEnsino.pontoParadaId, (await prisma.unidadeEnsino.findUniqueOrThrow({ where: { id: unidade } })).pontoParadaId);
   const academico = await prisma.estudante.findUniqueOrThrow({ where: { id: estudante }, include: { carteira: true } });
   assert.equal(academico.statusCadastro, "APROVADO"); assert.equal(academico.carteira!.saldo.toFixed(2), "0.00");
   const registro = await prisma.alteracaoPerfil.findFirstOrThrow({ where: { usuarioId: aluno } });
