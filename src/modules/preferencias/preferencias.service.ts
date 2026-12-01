@@ -15,8 +15,11 @@ export async function consultar(usuarioId: string) {
   return preferenciasDto(preferencias);
 }
 
+// Paradas de Pedro Osório que estão em alguma rota ativa: o estudante escolhe onde embarca.
+const emPedroOsorio = { ativo: true, cidade: { in: ["Pedro Osório", "Pedro Osorio"] }, rotas: { some: { rota: { ativa: true } } } };
+
 export async function opcoes() {
-  const [rotas, cidades] = await Promise.all([
+  const [rotas, cidades, pontosEmbarque] = await Promise.all([
     prisma.rota.findMany({
       where: { ativa: true },
       orderBy: { nome: "asc" },
@@ -27,8 +30,13 @@ export async function opcoes() {
       orderBy: { nome: "asc" },
       select: { id: true, nome: true },
     }),
+    prisma.pontoParada.findMany({
+      where: emPedroOsorio,
+      orderBy: { nome: "asc" },
+      select: { id: true, nome: true, endereco: true },
+    }),
   ]);
-  return preferenciasOpcoesDto(rotas, cidades);
+  return preferenciasOpcoesDto(rotas, cidades, pontosEmbarque);
 }
 
 export async function atualizar(usuarioId: string, dados: DadosAtualizacao) {
@@ -58,16 +66,24 @@ export async function atualizar(usuarioId: string, dados: DadosAtualizacao) {
         }
       }
 
+      if (dados.pontoEmbarqueId) {
+        const ponto = await tx.pontoParada.findFirst({ where: { id: dados.pontoEmbarqueId, ...emPedroOsorio }, select: { id: true } });
+        if (!ponto) throw new HttpError(400, "Escolha uma parada ativa de Pedro Osório");
+      }
+      const pontoEmbarque = dados.pontoEmbarqueId === undefined ? {} : { pontoEmbarqueId: dados.pontoEmbarqueId };
+
       const preferencias = await tx.preferencias.upsert({
         where: { usuarioId },
         create: {
           usuarioId,
           turnos: dados.turnos ?? [],
+          ...pontoEmbarque,
           rotas: { create: (rotaIds ?? []).map((rotaId) => ({ rota: { connect: { id: rotaId } } })) },
           cidades: { create: (cidadeIds ?? []).map((cidadeId) => ({ cidade: { connect: { id: cidadeId } } })) },
         },
         update: {
           ...(dados.turnos ? { turnos: dados.turnos } : {}),
+          ...pontoEmbarque,
           ...(rotaIds ? { rotas: { deleteMany: {}, create: rotaIds.map((rotaId) => ({ rota: { connect: { id: rotaId } } })) } } : {}),
           ...(cidadeIds ? { cidades: { deleteMany: {}, create: cidadeIds.map((cidadeId) => ({ cidade: { connect: { id: cidadeId } } })) } } : {}),
         },
