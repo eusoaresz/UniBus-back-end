@@ -48,7 +48,7 @@ Na edição, enviar o mesmo corpo completo, acrescentando `motivo`, texto entre 
 - A tarifa é devolvida como texto com duas casas (`"2.00"`). A data da viagem é `YYYY-MM-DD`; os horários são instantes ISO em UTC.
 - Dados inválidos retornam 400; falta de autenticação, 401; perfil ou conta sem acesso, 403; viagem ou rota inexistente, 404; conflito de cadastro ou estado, 409.
 
-A listagem aceita `pagina` (padrão 1), `limite` (padrão 20, máximo 100), `data`, `turno`, `rotaId` e `status`. Retorna `{ dados, meta: { pagina, limite, temProxima } }`, em ordem decrescente de data e ID. Campos desconhecidos são rejeitados.
+A listagem aceita `pagina` (padrão 1), `limite` (padrão 20, máximo 100), `data`, `turno`, `rotaId` e `status`. Retorna `{ dados, meta: { pagina, limite, temProxima } }`, sem `data`, começando no dia de hoje (horário de Brasília), em ordem crescente de data e turno (Manhã, Tarde, Noite). Com `status` CONCLUIDA ou CANCELADA, lista todo o histórico, do mais recente para o mais antigo. Campos desconhecidos são rejeitados.
 
 Criação e edição usam transação Serializable, com até três tentativas em conflitos de concorrência. Isso não substitui os testes futuros de concorrência dos fluxos financeiros e de vagas.
 
