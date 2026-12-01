@@ -7,7 +7,7 @@ export const usuarioSelect = {
   estudante: { select: {
     id: true, curso: true,
     cidadeOrigem: { select: { id: true, nome: true, ativa: true } },
-    unidadeEnsino: { select: { id: true, nome: true, instituicaoEnsino: { select: { id: true, nome: true } } } },
+    unidadeEnsino: { select: { id: true, nome: true, pontoParadaId: true, instituicaoEnsino: { select: { id: true, nome: true } } } },
   } },
 } as const;
 export const usuarioListaSelect = {
@@ -27,6 +27,7 @@ export function usuarioDto(usuario: Usuario) {
       cidadeOrigem: usuario.estudante.cidadeOrigem ? { id: usuario.estudante.cidadeOrigem.id,
         nome: usuario.estudante.cidadeOrigem.nome, ativa: usuario.estudante.cidadeOrigem.ativa } : null,
       unidadeEnsino: { id: usuario.estudante.unidadeEnsino.id, nome: usuario.estudante.unidadeEnsino.nome,
+        pontoParadaId: usuario.estudante.unidadeEnsino.pontoParadaId,
         instituicaoEnsino: { id: usuario.estudante.unidadeEnsino.instituicaoEnsino.id,
           nome: usuario.estudante.unidadeEnsino.instituicaoEnsino.nome } },
     } : null,
