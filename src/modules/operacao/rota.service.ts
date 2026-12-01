@@ -19,10 +19,10 @@ export function alterarRotaPublicada(id: string, operadorId: string, dados: z.in
       viagem.trechos.every((t) => ["ABERTO", "FECHADO"].includes(t.status) && !t.iniciadoEm && agora < t.saidaPrevistaEm),
     "Troca de rota exige ida e volta publicadas e ainda não iniciadas");
     const rota = await consultarRota(tx, dados.rotaId);
-    // A mesma rota pode ser reaplicada quando as paradas dela mudaram depois da publicação.
+    // A mesma rota pode ser reaplicada quando as paradas dela (ou nome, cidade, endereço, referência) mudaram.
     const desatualizado = (t: (typeof viagem.trechos)[number]) =>
-      JSON.stringify(t.paradas.map((p) => [p.pontoParadaId, p.nome])) !==
-      JSON.stringify((t.sentido === "IDA" ? rota.pontos : rota.pontosVolta).map((p) => [p.id, p.nome]));
+      JSON.stringify(t.paradas.map((p) => [p.pontoParadaId, p.nome, p.cidade, p.endereco, p.referencia])) !==
+      JSON.stringify((t.sentido === "IDA" ? rota.pontos : rota.pontosVolta).map((p) => [p.id, p.nome, p.cidade, p.endereco, p.referencia]));
     exigir(dados.rotaId !== viagem.rotaId || viagem.trechos.some(desatualizado),
       "A viagem já usa as paradas atuais desta rota");
     const participacoes = viagem.trechos.flatMap((t) => t.participacoes);

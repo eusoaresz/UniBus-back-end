@@ -515,6 +515,13 @@ test("mesma rota é reaplicada quando as paradas mudaram depois da publicação"
   const atual=await prisma.participacaoTrecho.findUniqueOrThrow({where:{id:p.id},include:{origem:true}});
   assert.equal(atual.status,"CONFIRMADA");assert.equal(atual.origem.ativa,true);
   await assert.rejects(apiRota.alterarRotaPublicada(v.id,operadorId,dados),/já usa as paradas atuais/);
+  // Só o endereço mudou: também conta como paradas desatualizadas.
+  await prisma.pontoParada.update({where:{id:pontos[0]},data:{endereco:"Rua Nova, 10"}});
+  try {
+    await apiRota.alterarRotaPublicada(v.id,operadorId,dados);
+    const primeira=await prisma.paradaTrecho.findFirstOrThrow({where:{trechoId:t.id,ativa:true,pontoParadaId:pontos[0]}});
+    assert.equal(primeira.endereco,"Rua Nova, 10");
+  } finally { await prisma.pontoParada.update({where:{id:pontos[0]},data:{endereco:null}}); }
 });
 
 test("catálogos validam sequência, unicidade e permissões com histórico", async () => {
