@@ -425,6 +425,8 @@ model PontoParada {
   rotas RotaParada[]
 
   paradasTrecho ParadaTrecho[]
+
+  preferenciasEmbarque Preferencias[]
 }
 
 model Rota {
@@ -464,8 +466,12 @@ model Preferencias {
   turnos Turno[] @default([])
   rotas PreferenciaRota[]
   cidades PreferenciaCidade[]
+  // Parada de Pedro Osório do estudante: embarque na ida e desembarque na volta.
+  pontoEmbarqueId String? @db.Uuid
+  pontoEmbarque PontoParada? @relation(fields: [pontoEmbarqueId], references: [id], onDelete: SetNull)
   criadoEm DateTime @default(now()) @db.Timestamptz(3)
   atualizadoEm DateTime @updatedAt @db.Timestamptz(3)
+  @@index([pontoEmbarqueId])
 }
 
 model PreferenciaRota {
