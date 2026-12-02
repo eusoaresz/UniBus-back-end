@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { prisma } from "../../../lib/prisma";
 import { transporter, mailFrom } from "../../../lib/mailer";
@@ -21,6 +21,19 @@ export async function login({ email, senha }: z.infer<typeof loginSchema>) {
   if (!usuario || !usuario.senhaHash || !valida) throw new HttpError(401, "Email ou senha inválidos");
   if (usuario.status !== "ATIVA" || (usuario.bloqueioDisciplinarAte && usuario.bloqueioDisciplinarAte > new Date())) throw new HttpError(403, "Conta sem permissão para acesso");
   return { token: jwt.sign({ id: usuario.id, emitidoEm }, JWT_SECRET, { algorithm: "HS256", jwtid: randomUUID(), expiresIn: "1h" }) };
+}
+
+// Sessão ativa ganha mais 1 h. O token antigo não é revogado: expira sozinho e não derruba requisições em andamento.
+// emitidoEm continua sendo o do login, então troca de senha e revogação geral seguem derrubando a sessão renovada.
+const SESSAO_MAXIMA_MS = 30 * 24 * 3600 * 1000;
+
+export async function renovar(usuarioId: string, tokenHash: string, emitidoEm: number) {
+  if (Date.now() - emitidoEm > SESSAO_MAXIMA_MS) throw new HttpError(401, "Sessão expirada. Entre novamente");
+  const token = jwt.sign({ id: usuarioId, emitidoEm }, JWT_SECRET, { algorithm: "HS256", jwtid: randomUUID(), expiresIn: "1h" });
+  // As notificações do navegador ficam presas à sessão: passam para o token novo, para o logout continuar desligando-as.
+  await prisma.dispositivoUsuario.updateMany({ where: { usuarioId, sessaoHash: tokenHash, plataforma: "WEB" },
+    data: { sessaoHash: createHash("sha256").update(token).digest("hex") } });
+  return { token };
 }
 
 export async function logout(usuarioId: string, tokenHash: string, expiraEm: Date) {

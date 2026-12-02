@@ -122,3 +122,26 @@ test("conta bloqueada ou encerrada consegue sair sem ganhar acesso de escrita", 
   assert.equal((await api("PATCH", "/usuarios/me", outro, { nome: "Outro" })).status, 403);
   assert.equal((await api("POST", "/auth/logout", outro)).status, 204);
 });
+
+test("renovar dá mais 1 h à sessão ativa, mantém o login original e respeita revogação e limite", async () => {
+  assert.equal((await api("POST", "/auth/renovar")).status, 401);
+  const antigo = await entrar();
+  const renovado = await api("POST", "/auth/renovar", antigo);
+  assert.equal(renovado.status, 200, JSON.stringify(renovado.body));
+  const novo = renovado.body.token as string;
+  assert.notEqual(novo, antigo);
+  const [pa, pn] = [antigo, novo].map(t => jwt.verify(t, process.env.JWT_SECRET!) as jwt.JwtPayload);
+  assert.equal(pn.exp! - pn.iat!, 3600);
+  assert.equal(pn.emitidoEm, pa.emitidoEm);
+  // O antigo segue válido até expirar, para não derrubar requisições em andamento.
+  assert.equal((await api("GET", "/usuarios/me", antigo)).status, 200);
+  assert.equal((await api("GET", "/usuarios/me", novo)).status, 200);
+  // Revogação geral (ex.: troca de senha) derruba também a sessão renovada.
+  await prisma.usuario.update({ where: { id: usuarioId }, data: { tokensRevogadosAte: new Date() } });
+  assert.equal((await api("GET", "/usuarios/me", novo)).status, 401);
+  assert.equal((await api("POST", "/auth/renovar", novo)).status, 401);
+  await prisma.usuario.update({ where: { id: usuarioId }, data: { tokensRevogadosAte: null } });
+  // Depois de 30 dias do login não renova mais.
+  const velho = jwt.sign({ id: usuarioId, emitidoEm: Date.now() - 31 * 24 * 3600 * 1000 }, process.env.JWT_SECRET!, { algorithm: "HS256", jwtid: "velho", expiresIn: "1h" });
+  assert.equal((await api("POST", "/auth/renovar", velho)).status, 401);
+});
