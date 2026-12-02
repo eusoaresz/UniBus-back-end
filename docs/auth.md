@@ -12,7 +12,11 @@ Base `/api/v1/auth`. O cadastro, carteira, preferências e históricos ficam no 
 
 Retorna 200 com `token`. Usar `Authorization: Bearer {{token}}` nas rotas protegidas. O token expira em uma hora e não contém CPF, contato ou senha. Conta bloqueada/inativa não entra. E-mail/senha incorretos retornam 401.
 
-Fechar e reabrir o aplicativo não é logout. Se o front preservar a credencial em armazenamento apropriado à plataforma, pode reutilizá-la enquanto válida. Depois da expiração, solicita login novamente. Não há refresh token nem login permanente nesta entrega. Os dados permanecem no banco independentemente da validade do token; sua persistência depende também da operação e backup do banco, não do cache do aplicativo.
+Fechar e reabrir o aplicativo não é logout. Se o front preservar a credencial em armazenamento apropriado à plataforma, pode reutilizá-la enquanto válida. Depois da expiração, solicita login novamente.
+
+## Renovação da sessão
+
+`POST /renovar`, com o Bearer ainda válido e sem corpo: retorna 200 com um `token` novo, válido por mais uma hora. O front chama durante o uso (por exemplo, quando o token passa de 30 minutos), para quem está usando não ser deslogado; quem fica mais de uma hora parado precisa entrar de novo. O token antigo não é revogado e expira sozinho, para não derrubar requisições em andamento. A renovação mantém o horário do login: troca de senha e revogação geral continuam encerrando a sessão, e depois de 30 dias do login ela não renova mais (401). Cadastro encerrado também pode renovar, pois a rota não altera dados. Inscrições de Web Push da sessão passam para o token novo. Os dados permanecem no banco independentemente da validade do token; sua persistência depende também da operação e backup do banco, não do cache do aplicativo.
 
 ## Recuperação com Mailtrap
 

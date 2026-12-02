@@ -93,6 +93,8 @@ router.get("/trechos/:id/passageiros", responder((req) => {
 }));
 router.post("/trechos/:id/embarques", responder((req) => execucao.embarcar(id(req), s.embarqueSchema.parse(req.body), ator(req))));
 
+router.post("/embarques/:id/estornar", responder((req) => execucao.estornarEmbarque(id(req), ator(req), s.motivoSchema.parse(req.body).motivo)));
+
 router.use(exigirOperador);
 router.get("/recursos", responder(async () => ({
   motoristas: await prisma.motorista.findMany({ where: { usuario: { status: "ATIVA", perfil: "MOTORISTA" } }, take: 100,

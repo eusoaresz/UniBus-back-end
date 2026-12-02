@@ -10,6 +10,9 @@ export async function logout(req: ReqUsuario, res: Response) {
   await service.logout(req.usuarioId!, req.tokenHash!, req.tokenExpiraEm!);
   res.status(204).end();
 }
+export async function renovar(req: ReqUsuario, res: Response) {
+  res.json(await service.renovar(req.usuarioId!, req.tokenHash!, req.tokenEmitidoEm!));
+}
 export async function recuperar(req: Request, res: Response) {
   const { email } = schemas.recuperarSchema.parse(req.body);
   await service.recuperarSenha(email);

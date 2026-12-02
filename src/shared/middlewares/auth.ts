@@ -10,9 +10,11 @@ export interface ReqUsuario extends Request {
   usuarioPerfil?: string;
   tokenHash?: string;
   tokenExpiraEm?: Date;
+  tokenEmitidoEm?: number;
 }
 
-async function autenticar(req: ReqUsuario, res: Response, next: NextFunction, logout = false) {
+// somenteConsulta: a rota não altera dados (ex.: renovar a sessão), então cadastro encerrado também pode usar.
+async function autenticar(req: ReqUsuario, res: Response, next: NextFunction, logout = false, somenteConsulta = false) {
   const authHeader = req.headers.authorization;
   const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   if (!token) {
@@ -57,7 +59,8 @@ async function autenticar(req: ReqUsuario, res: Response, next: NextFunction, lo
     req.usuarioId = usuario.id;
     req.tokenHash = tokenHash;
     req.tokenExpiraEm = new Date(expiraEm);
-    if (!logout && usuario.perfil === "ESTUDANTE" && usuario.estudante?.statusCadastro === "ENCERRADO" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+    req.tokenEmitidoEm = emitidoEm;
+    if (!logout && !somenteConsulta && usuario.perfil === "ESTUDANTE" && usuario.estudante?.statusCadastro === "ENCERRADO" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
       return res.status(403).json({ erro: "Cadastro encerrado permite somente consultas" });
     }
     req.usuarioEmail = usuario.email;
@@ -71,6 +74,9 @@ async function autenticar(req: ReqUsuario, res: Response, next: NextFunction, lo
 
 export async function verificarToken(req: ReqUsuario, res: Response, next: NextFunction) {
   return autenticar(req, res, next);
+}
+export async function verificarTokenRenovacao(req: ReqUsuario, res: Response, next: NextFunction) {
+  return autenticar(req, res, next, false, true);
 }
 export async function verificarTokenLogout(req: ReqUsuario, res: Response, next: NextFunction) {
   return autenticar(req, res, next, true);
