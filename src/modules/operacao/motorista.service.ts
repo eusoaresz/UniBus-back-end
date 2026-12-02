@@ -7,13 +7,14 @@ export function meusAtendimentos(usuarioId: string, filtros: z.infer<typeof list
   return transacao(async (tx) => {
     const motorista = await tx.motorista.findUnique({ where: { usuarioId }, select: { id: true } });
     if (!motorista) return [];
-    const { pagina, limite, data, turno, rotaId, sentido } = filtros;
+    const { pagina, limite, data, desde, turno, rotaId, sentido } = filtros;
     const inicio = data ? new Date(`${data}T00:00:00-03:00`) : undefined;
     const veiculoSelect = { id: true, identificacao: true, placa: true, tipo: true, capacidade: true } as const;
     const trechos = await tx.trechoViagem.findMany({ where: {
       status: { not: "RASCUNHO" },
       OR: [{ motoristaId: motorista.id }, { motoristaExtraId: motorista.id }],
       ...(inicio ? { saidaPrevistaEm: { gte: inicio, lt: new Date(inicio.getTime() + 86400000) } } : {}),
+      ...(desde ? { AND: [{ saidaPrevistaEm: { gte: new Date(`${desde}T00:00:00-03:00`) } }] } : {}),
       ...(sentido ? { sentido } : {}),
       ...(turno || rotaId ? { viagem: { ...(turno ? { turno } : {}), ...(rotaId ? { rotaId } : {}) } } : {}),
     }, skip: (pagina - 1) * limite, take: limite,
