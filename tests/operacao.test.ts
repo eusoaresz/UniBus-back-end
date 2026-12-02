@@ -951,6 +951,19 @@ test("resumo separa onibus e extra, ignora espera e cancelados e atualiza embarq
   assert.equal((await resumo(v.motorista.usuarioId)).paradas[0].embarcadosNaOrigem, 1);
   assert.equal((await resumo(extra.usuarioId)).totais.semEmbarque, 1);
   assert.equal((await prisma.carteira.findUniqueOrThrow({ where: { estudanteId: a.id } })).saldo.toFixed(2), saldoAntes);
+  // Desfazer: operador ou o motorista do veículo, com motivo; outro motorista e estudante não. Pode registrar de novo depois.
+  const registrado = await prisma.embarque.findFirstOrThrow({ where: { participacaoId: p.id, status: "REGISTRADO" } });
+  const url = `/embarques/${registrado.id}/estornar`;
+  assert.equal((await request("POST", url, extra.usuarioId, { motivo: "Marcado por engano" })).status, 403);
+  assert.equal((await request("POST", url, a.usuarioId, { motivo: "Marcado por engano" })).status, 403);
+  assert.equal((await request("POST", url, v.motorista.usuarioId, {})).status, 400);
+  assert.equal((await request("POST", url, v.motorista.usuarioId, { motivo: "Marcado por engano" })).status, 200);
+  assert.equal((await request("POST", url, operadorId, { motivo: "De novo" })).status, 409);
+  assert.deepEqual((await resumo(v.motorista.usuarioId)).totais, { confirmados: 1, embarcados: 0, semEmbarque: 1 });
+  const novo = await request("POST", `/trechos/${t.id}/embarques`, v.motorista.usuarioId, { participacaoId: p.id });
+  assert.equal(novo.status, 200);
+  assert.equal(((await novo.json()) as any).status, "REGISTRADO");
+  assert.deepEqual((await resumo(v.motorista.usuarioId)).totais, { confirmados: 1, embarcados: 1, semEmbarque: 0 });
 });
 
 test("resumo protege atribuicao atual e inicio e conclusao manuais continuam exclusivos do operador", async () => {
