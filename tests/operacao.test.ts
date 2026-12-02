@@ -850,7 +850,11 @@ test("calendario filtra pelo dia local da saida e combina turno rota sentido e p
   assert.deepEqual(await listar("data=2027-01-11&sentido=IDA"), []);
   assert.deepEqual((await listar("limite=1&pagina=2")).map(t => t.id), [v.trechos[1].id]);
   assert.deepEqual(await listar("limite=1&pagina=3"), []);
-  for (const query of ["data=2027-02-30", "turno=INVALIDO", "rotaId=invalido", "sentido=INVALIDO", "limite=101"]) {
+  // desde: a partir do dia local (02:59:59Z ainda é dia 10 em Brasília); combina com data.
+  assert.deepEqual((await listar("desde=2027-01-10")).map(t => t.id), [v.trechos[0].id, v.trechos[1].id]);
+  assert.deepEqual((await listar("desde=2027-01-11")).map(t => t.id), [v.trechos[1].id]);
+  assert.deepEqual(await listar("desde=2027-01-12&data=2027-01-11"), []);
+  for (const query of ["data=2027-02-30", "desde=2027-13-01", "turno=INVALIDO", "rotaId=invalido", "sentido=INVALIDO", "limite=101"]) {
     assert.equal((await request("GET", `/trechos?${query}`, a.usuarioId)).status, 400);
   }
 });
@@ -897,6 +901,8 @@ test("motorista consulta somente seus atendimentos com filtros e veiculo da prop
   assert.deepEqual(await listar(v.motorista.usuarioId, "&data=2027-01-11"), []);
   assert.deepEqual(await listar(v.motorista.usuarioId, "&turno=MANHA"), []);
   assert.equal((await listar(v.motorista.usuarioId, "&limite=1&pagina=2"))[0].id, v.trechos[1].id);
+  assert.equal((await listar(v.motorista.usuarioId, "&desde=2000-01-01")).length, 2);
+  assert.deepEqual(await listar(v.motorista.usuarioId, "&desde=2099-01-01"), []);
   const a = await aluno();
   assert.equal((await request("GET", "/trechos/me", a.usuarioId)).status, 403);
   assert.equal((await request("GET", "/trechos/me", operadorId)).status, 403);

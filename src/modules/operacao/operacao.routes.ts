@@ -30,13 +30,14 @@ const motorista: RequestHandler = (req: ReqUsuario, _res, next) => {
 };
 
 router.get("/trechos", responder(async (req) => {
-  const { pagina, limite, data, turno, rotaId, sentido } = s.listarTrechosSchema.parse(req.query);
+  const { pagina, limite, data, desde, turno, rotaId, sentido } = s.listarTrechosSchema.parse(req.query);
   // O calendário do estudante usa o dia da saída do trecho em Pedro Osório,
   // inclusive quando a volta acontece no dia seguinte à ida.
   const inicio = data ? new Date(`${data}T00:00:00-03:00`) : undefined;
   return prisma.trechoViagem.findMany({ where: {
     status: { not: "RASCUNHO" },
     ...(inicio ? { saidaPrevistaEm: { gte: inicio, lt: new Date(inicio.getTime() + 86400000) } } : {}),
+    ...(desde ? { AND: [{ saidaPrevistaEm: { gte: new Date(`${desde}T00:00:00-03:00`) } }] } : {}),
     ...(sentido ? { sentido } : {}),
     ...(turno || rotaId ? { viagem: { ...(turno ? { turno } : {}), ...(rotaId ? { rotaId } : {}) } } : {}),
   },

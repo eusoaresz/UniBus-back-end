@@ -8,6 +8,8 @@ export const paginaSchema = z.strictObject({
 });
 export const listarTrechosSchema = paginaSchema.extend({
   data: z.iso.date().optional(),
+  // A partir deste dia (horário de Brasília): o app não precisa baixar o histórico inteiro.
+  desde: z.iso.date().optional(),
   turno: z.enum(["MANHA", "TARDE", "NOITE"]).optional(),
   rotaId: idSchema.optional(),
   sentido: z.enum(["IDA", "VOLTA"]).optional(),

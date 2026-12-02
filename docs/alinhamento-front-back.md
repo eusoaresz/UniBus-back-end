@@ -24,7 +24,7 @@ Comparação do código e dos contratos HTTP. As alterações desta entrega fica
 
 - A lista de trechos passa a retornar `inscricoesSuspensas`, como já fazia o detalhe. Antes, a tela podia oferecer uma ação que seria recusada por suspensão.
 - Lista e detalhe retornam `viagem.rotaId`, permitindo comparar preferências sem depender do nome histórico da rota.
-- A lista aceita filtros opcionais de data local da saída, turno, rota e sentido, mantendo o array e os parâmetros de paginação existentes. Exemplo: `GET /api/v1/operacao/trechos?data=2026-11-16&turno=NOITE&sentido=VOLTA&pagina=1&limite=20`.
+- A lista aceita filtros opcionais de data local da saída, turno, rota e sentido, mantendo o array e os parâmetros de paginação existentes. Exemplo: `GET /api/v1/operacao/trechos?data=2026-11-16&turno=NOITE&sentido=VOLTA&pagina=1&limite=20`. `desde` (data) devolve só trechos que saem a partir daquele dia local, para o app não baixar o histórico inteiro.
 - Participações retornam `confirmacaoTardia`, além do `limiteEstornoEm` já existente. Isso permite à tela distinguir a janela excepcional de cancelamento.
 - A documentação de escalas passa a refletir a geração automática já implementada no backend.
 
