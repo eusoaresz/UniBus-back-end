@@ -187,6 +187,25 @@ export function embarcar(trechoId: string, dados: z.infer<typeof embarqueSchema>
   });
 }
 
+// Desfaz um embarque marcado por engano: o operador ou o motorista alocado àquele veículo.
+// Só com o trecho em andamento: depois da conclusão as faltas já foram apuradas.
+export function estornarEmbarque(id: string, ator: Ator, motivo: string) {
+  return transacao(async (tx) => {
+    const embarque = await tx.embarque.findUnique({ where: { id }, include: { participacao: true } });
+    exigir(embarque, "Embarque não encontrado", 404);
+    const trecho = await trechoTx(tx, embarque.participacao.trechoId);
+    await autorizarMotoristaTx(tx, trecho, ator, embarque.participacao.alocacao);
+    exigir(embarque.status === "REGISTRADO", "Este embarque já foi desfeito");
+    exigir(trecho.status === "EM_ANDAMENTO", "Só é possível desfazer o embarque com a viagem em andamento");
+    const atualizado = await tx.embarque.update({ where: { id }, data: {
+      status: "ESTORNADO", estornadoEm: new Date(), estornadoPorId: ator.id, motivoEstorno: motivo,
+      // Libera a chave para o motorista poder registrar o embarque de novo.
+      chaveIdempotencia: `${embarque.chaveIdempotencia}:estornado:${embarque.id}`,
+    } });
+    return { id: atualizado.id, status: atualizado.status, participacaoId: embarque.participacaoId };
+  });
+}
+
 export function passageiros(id: string, ator: Ator, pagina: number, limite: number) {
   return transacao(async (tx) => {
     const t = await trechoTx(tx, id);

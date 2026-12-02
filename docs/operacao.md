@@ -55,6 +55,7 @@ Cancelamento ordinário até o prazo do trecho (uma hora antes da saída; duas h
 | POST | `/convocacoes/:id/responder` | `{ "aceitar": true }` ou false |
 | GET | `/trechos/:id/passageiros` | Motorista atribuído ou operador |
 | POST | `/trechos/:id/embarques` | `{ "participacaoId": "uuid" }` OU `{ "qr": "conteudo-assinado" }` |
+| POST | `/embarques/:id/estornar` | `{ "motivo": "texto" }`. Operador ou o motorista alocado àquele veículo, com o trecho em andamento; desfaz um embarque registrado por engano e permite registrá-lo de novo |
 
 Motorista vê passageiros somente da sua alocação. Embarque exige trecho em andamento e participação confirmada. QR contém participação e ciclo, com assinatura, audiência e expiração; cada leitura revalida o banco. Cancelamento, reconfirmação ou bloqueio invalidam a utilização do QR antigo. O front-end renderiza o conteúdo como imagem QR; o servidor não entrega PNG. Repetir embarque retorna o existente, sem nova presença ou débito.
 
