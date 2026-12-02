@@ -15,6 +15,7 @@ const rotaInativa = "00000000-0000-4000-8000-000000000021";
 const cidadeInativa = "00000000-0000-4000-8000-000000000022";
 const pontoPO = "00000000-0000-4000-8000-000000000031";
 const pontoPelotas = "00000000-0000-4000-8000-000000000032";
+const pontoPrefeitura = "00000000-0000-4000-8000-000000000033";
 
 const preferencias = new Map<string, { id: string; turnos: string[]; rotaIds: string[]; cidadeIds: string[]; pontoEmbarqueId?: string | null }>();
 let conflitoRestante = 0;
@@ -59,9 +60,13 @@ before(async () => {
     return itens.map(({ id, nome }) => ({ id, nome }));
   });
   // Só a parada de Pedro Osório passa no filtro do serviço (cidade e rota ativa).
-  const pontos = [{ id: pontoPO, nome: "Padaria Quiroga", endereco: null, cidade: "Pedro Osório" }, { id: pontoPelotas, nome: "CAVG", endereco: null, cidade: "Pelotas" }];
+  const pontos = [
+    { id: pontoPO, nome: "Padaria Quiroga", endereco: null, cidade: "Pedro Osório", rotas: [{ ordem: 2 }] },
+    { id: pontoPrefeitura, nome: "Prefeitura", endereco: null, cidade: "Pedro Osório", rotas: [{ ordem: 5 }, { ordem: 1 }] },
+    { id: pontoPelotas, nome: "CAVG", endereco: null, cidade: "Pelotas", rotas: [{ ordem: 14 }] },
+  ];
   const doFiltro = (args: any) => pontos.filter((p) => args.where.cidade.in.includes(p.cidade) && (!args.where.id || args.where.id === p.id));
-  substituir(prisma.pontoParada, "findMany", async (args: any) => doFiltro(args).map(({ id, nome, endereco }) => ({ id, nome, endereco })));
+  substituir(prisma.pontoParada, "findMany", async (args: any) => doFiltro(args).map(({ id, nome, endereco, rotas }) => ({ id, nome, endereco, rotas })));
   substituir(prisma.pontoParada, "findFirst", async (args: any) => doFiltro(args).map(({ id }) => ({ id }))[0] ?? null);
   substituir(prisma as object, "$transaction", async function (callback: any) {
     if (conflitoRestante > 0) {
@@ -153,7 +158,8 @@ test("consulta opções retorna somente catálogo ativo e os turnos", async () =
   assert.deepEqual(await service.opcoes(), {
     rotas: [{ id: rotaId, nome: "Centro" }],
     cidades: [{ id: cidadeId, nome: "Pelotas" }],
-    pontosEmbarque: [{ id: pontoPO, nome: "Padaria Quiroga", endereco: null }],
+    // Ordem da ida: a Prefeitura (posição 1) vem antes da Padaria (2), mesmo fora da ordem alfabética.
+    pontosEmbarque: [{ id: pontoPrefeitura, nome: "Prefeitura", endereco: null }, { id: pontoPO, nome: "Padaria Quiroga", endereco: null }],
     turnos: ["MANHA", "TARDE", "NOITE"],
   });
 });
