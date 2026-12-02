@@ -32,11 +32,15 @@ export async function opcoes() {
     }),
     prisma.pontoParada.findMany({
       where: emPedroOsorio,
-      orderBy: { nome: "asc" },
-      select: { id: true, nome: true, endereco: true },
+      select: { id: true, nome: true, endereco: true,
+        rotas: { where: { sentido: "IDA", rota: { ativa: true } }, select: { ordem: true } } },
     }),
   ]);
-  return preferenciasOpcoesDto(rotas, cidades, pontosEmbarque);
+  // Na ordem em que o ônibus passa na ida (a menor posição entre as rotas ativas).
+  const posicao = (ponto: { rotas: { ordem: number }[] }) => Math.min(...ponto.rotas.map((r) => r.ordem));
+  const ordenados = pontosEmbarque.sort((a, b) => posicao(a) - posicao(b) || a.nome.localeCompare(b.nome))
+    .map(({ rotas: _, ...ponto }) => ponto);
+  return preferenciasOpcoesDto(rotas, cidades, ordenados);
 }
 
 export async function atualizar(usuarioId: string, dados: DadosAtualizacao) {
