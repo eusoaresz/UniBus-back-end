@@ -37,15 +37,19 @@ export async function atualizarViagem(tx: Tx, viagemId: string) {
       : trechos.some((t) => t.status === "RASCUNHO") ? "RASCUNHO" : "PROGRAMADA";
   await tx.viagem.update({ where: { id: viagemId }, data: { status } });
 }
-export async function cancelarTx(tx: Tx, id: string, atorId: string, motivo: string) {
-  const p = await tx.participacaoTrecho.findUnique({ where: { id }, include: { estudante: { select: { usuarioId: true } } } });
+type ParticipacaoCarregada = Prisma.ParticipacaoTrechoGetPayload<{ include: { estudante: { select: { usuarioId: true } } } }>;
+
+// `carregada`: a participação já lida pelo chamador nesta transação, para não reler.
+export async function cancelarTx(tx: Tx, id: string, atorId: string, motivo: string, carregada?: ParticipacaoCarregada) {
+  const p = carregada?.id === id ? carregada
+    : await tx.participacaoTrecho.findUnique({ where: { id }, include: { estudante: { select: { usuarioId: true } } } });
   exigir(p, "Participação não encontrada", 404);
   if (["CANCELADA", "EXPIRADA"].includes(p.status)) return p;
   const cobranca = await tx.movimentacaoCarteira.findUnique({ where: { participacaoId_cicloConfirmacao_tipo: {
     participacaoId: p.id, cicloConfirmacao: p.cicloConfirmacao, tipo: "COBRANCA_CONFIRMACAO",
-  } } });
+  } }, include: { estorno: true } });
   if (cobranca) await estornar(tx, { movimentacaoId: cobranca.id, realizadaPorId: atorId,
-    chaveIdempotencia: `cancelamento:${p.id}:${p.cicloConfirmacao}`, motivo });
+    chaveIdempotencia: `cancelamento:${p.id}:${p.cicloConfirmacao}`, motivo }, cobranca);
   const atualizado = await tx.participacaoTrecho.update({ where: { id }, data: { status: "CANCELADA", canceladaEm: new Date(), alocacao: null } });
   await tx.alteracaoParticipacao.create({ data: { participacaoId: id, acao: "CANCELAMENTO", motivo,
     realizadaPorId: atorId, dadosAnteriores: { status: p.status }, dadosNovos: { status: "CANCELADA" } } });

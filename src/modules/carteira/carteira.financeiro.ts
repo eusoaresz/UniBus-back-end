@@ -23,9 +23,12 @@ type Lancamento = {
   participacaoId?: string; cicloConfirmacao?: number; movimentacaoOriginalId?: string; motivo?: string;
 };
 
-export async function lancar(tx: Prisma.TransactionClient, dados: Lancamento) {
+// `conferido` evita reler, na mesma transação, o que o chamador acabou de consultar: a chave já foi
+// verificada como livre e/ou a carteira já foi carregada.
+export async function lancar(tx: Prisma.TransactionClient, dados: Lancamento,
+  conferido: { chaveLivre?: boolean; carteira?: { id: string; saldo: Prisma.Decimal; versao: number } } = {}) {
   if (!dados.valor.isFinite() || dados.valor.isZero() || dados.valor.decimalPlaces() > 2) throw new HttpError(400, "Valor monetário inválido");
-  const anterior = await tx.movimentacaoCarteira.findUnique({ where: { chaveIdempotencia: dados.chaveIdempotencia } });
+  const anterior = conferido.chaveLivre ? null : await tx.movimentacaoCarteira.findUnique({ where: { chaveIdempotencia: dados.chaveIdempotencia } });
   if (anterior) {
     const campos = ["carteiraId", "tipo", "realizadaPorId", "recargaId", "participacaoId", "cicloConfirmacao", "movimentacaoOriginalId", "motivo"] as const;
     if (!anterior.valor.eq(dados.valor) || campos.some((c) => (anterior[c] ?? null) !== (dados[c] ?? null))) {
@@ -33,7 +36,8 @@ export async function lancar(tx: Prisma.TransactionClient, dados: Lancamento) {
     }
     return anterior;
   }
-  const carteira = await tx.carteira.findUnique({ where: { id: dados.carteiraId } });
+  const carteira = conferido.carteira?.id === dados.carteiraId ? conferido.carteira
+    : await tx.carteira.findUnique({ where: { id: dados.carteiraId } });
   if (!carteira) throw new HttpError(404, "Carteira não encontrada");
   const saldo = carteira.saldo.plus(dados.valor);
   if (saldo.lt(-20)) throw new HttpError(409, `Saldo insuficiente. Saldo atual: R$ ${carteira.saldo.toFixed(2)}; disponível para uso: R$ ${Prisma.Decimal.max(0, carteira.saldo.plus(20)).toFixed(2)}`);
@@ -60,12 +64,18 @@ export async function debitar(tx: Prisma.TransactionClient, dados: {
     return antiga;
   }
   if (participacao.status !== "CONFIRMADA" || participacao.cicloConfirmacao !== dados.cicloConfirmacao) throw new HttpError(409, "A cobrança exige participação confirmada no ciclo informado");
-  return lancar(tx, { ...dados, carteiraId: participacao.estudante.carteira.id, valor: valor.negated(), tipo: "COBRANCA_CONFIRMACAO" });
+  return lancar(tx, { ...dados, carteiraId: participacao.estudante.carteira.id, valor: valor.negated(), tipo: "COBRANCA_CONFIRMACAO" },
+    { chaveLivre: !chaveUsada, carteira: participacao.estudante.carteira });
 }
 
-export async function estornar(tx: Prisma.TransactionClient, dados: { movimentacaoId: string; chaveIdempotencia: string; realizadaPorId: string; motivo: string }) {
+type Movimentacao = Prisma.MovimentacaoCarteiraGetPayload<{ include: { estorno: true } }>;
+
+// `carregada`: a movimentação original já lida pelo chamador nesta transação (com o estorno incluído).
+export async function estornar(tx: Prisma.TransactionClient, dados: { movimentacaoId: string; chaveIdempotencia: string; realizadaPorId: string; motivo: string },
+  carregada?: Movimentacao) {
   if (dados.motivo.trim().length < 3) throw new HttpError(400, "Informe o motivo do estorno");
-  const original = await tx.movimentacaoCarteira.findUnique({ where: { id: dados.movimentacaoId }, include: { estorno: true } });
+  const original = carregada?.id === dados.movimentacaoId ? carregada
+    : await tx.movimentacaoCarteira.findUnique({ where: { id: dados.movimentacaoId }, include: { estorno: true } });
   if (!original) throw new HttpError(404, "Movimentação não encontrada");
   if (original.tipo === "ESTORNO") throw new HttpError(409, "Não é permitido estornar um estorno");
   const chave = await tx.movimentacaoCarteira.findUnique({ where: { chaveIdempotencia: dados.chaveIdempotencia } });
@@ -76,5 +86,5 @@ export async function estornar(tx: Prisma.TransactionClient, dados: { movimentac
     movimentacaoOriginalId: original.id, participacaoId: original.participacaoId ?? undefined,
     cicloConfirmacao: original.cicloConfirmacao ?? undefined, realizadaPorId: dados.realizadaPorId,
     chaveIdempotencia: dados.chaveIdempotencia, motivo: dados.motivo,
-  });
+  }, { chaveLivre: !chave });
 }

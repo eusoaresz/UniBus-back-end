@@ -10,6 +10,8 @@ export const listarTrechosSchema = paginaSchema.extend({
   data: z.iso.date().optional(),
   // A partir deste dia (horário de Brasília): o app não precisa baixar o histórico inteiro.
   desde: z.iso.date().optional(),
+  // resumo=1: em cada trecho só as paradas que a lista do app usa (pontas e as do próprio estudante).
+  resumo: z.literal("1").optional(),
   turno: z.enum(["MANHA", "TARDE", "NOITE"]).optional(),
   rotaId: idSchema.optional(),
   sentido: z.enum(["IDA", "VOLTA"]).optional(),
