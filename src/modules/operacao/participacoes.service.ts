@@ -1,22 +1,27 @@
 import type { z } from "zod";
+import type { Prisma } from "../../../generated/prisma";
 import { prisma } from "../../../lib/prisma";
 import { debitar } from "../carteira/carteira.financeiro";
 import { inscricaoSchema, inscricaoDuplaSchema } from "./operacao.schemas";
 import { transacao, trechoTx, exigir, notificar, cancelarTx, participacaoSelect, type Tx } from "./operacao.shared";
 
-export async function elegivel(tx: Tx, estudanteId: string, agora: Date) {
-  const e = await tx.estudante.findUnique({ where: { id: estudanteId }, include: {
+export async function elegivel(tx: Tx, estudante: string | { id: string } | { usuarioId: string }, agora: Date) {
+  const e = await tx.estudante.findUnique({ where: typeof estudante === "string" ? { id: estudante } : estudante, include: {
     usuario: { select: { id: true, status: true, perfil: true, bloqueioDisciplinarAte: true } }, carteira: true,
   } });
   if (!e || e.statusCadastro !== "APROVADO" || e.usuario.status !== "ATIVA" || e.usuario.perfil !== "ESTUDANTE" || !e.carteira) return null;
   if (e.usuario.bloqueioDisciplinarAte && e.usuario.bloqueioDisciplinarAte > agora) return null;
-  const impedimento = await tx.advertencia.findFirst({ where: { estudanteId, numero: { gte: 2 }, liberadaEm: null,
+  const impedimento = await tx.advertencia.findFirst({ where: { estudanteId: e.id, numero: { gte: 2 }, liberadaEm: null,
     semestre: { inicio: { lte: agora }, fim: { gt: agora } } } });
   return impedimento ? null : e;
 }
 
-export async function promoverTx(tx: Tx, trechoId: string, agora: Date, operador?: { id: string; motivo: string }, solicitanteId?: string) {
-  const t = await trechoTx(tx, trechoId);
+type Elegivel = NonNullable<Awaited<ReturnType<typeof elegivel>>>;
+
+// `carregados`: o trecho e o solicitante elegível já lidos nesta transação, para não reler.
+export async function promoverTx(tx: Tx, trechoId: string, agora: Date, operador?: { id: string; motivo: string }, solicitanteId?: string,
+  carregados: { trecho?: Prisma.TrechoViagemGetPayload<object>; solicitante?: Elegivel } = {}) {
+  const t = carregados.trecho?.id === trechoId ? carregados.trecho : await trechoTx(tx, trechoId);
   if (!["ABERTO", "FECHADO"].includes(t.status) || t.iniciadoEm || agora >= t.saidaPrevistaEm) return;
   if (!operador && (agora > t.limiteConfirmacaoEm || t.inscricoesSuspensas)) return;
   const fila = await tx.participacaoTrecho.findMany({ where: { trechoId, status: "EM_ESPERA" }, orderBy: { ordemFila: "asc" } });
@@ -26,7 +31,7 @@ export async function promoverTx(tx: Tx, trechoId: string, agora: Date, operador
     const alocacao = usados("VEICULO") < (t.capacidade ?? 0) ? "VEICULO"
       : usados("EXTRA") < (t.capacidadeExtra ?? 0) ? "EXTRA" : null;
     if (!alocacao) break;
-    const e = await elegivel(tx, p.estudanteId, agora);
+    const e = carregados.solicitante?.id === p.estudanteId ? carregados.solicitante : await elegivel(tx, p.estudanteId, agora);
     if (!e) continue;
     if (e.carteira!.saldo.minus(t.tarifa).lt(-20)) {
       await notificar(tx, e.usuarioId, `saldo-fila:${p.id}:${p.cicloConfirmacao}`, "Regularize seu saldo", "Sua inscrição permanece na fila, mas o saldo não permite confirmar a passagem.");
@@ -54,8 +59,8 @@ async function inscreverTx(tx: Tx, trechoId: string, usuarioId: string, dados: z
   const t = await trechoTx(tx, trechoId);
   if (operador) exigir(["ABERTO", "FECHADO"].includes(t.status) && !t.iniciadoEm && agora < t.saidaPrevistaEm, "Trecho indisponível para inclusão excepcional");
   else exigir(t.status === "ABERTO" && !t.inscricoesSuspensas && agora <= t.limiteConfirmacaoEm && agora < t.saidaPrevistaEm, "Prazo de inscrição encerrado ou trecho indisponível");
-  const e = await tx.estudante.findUnique({ where: { usuarioId }, select: { id: true } });
-  exigir(e && await elegivel(tx, e.id, agora), "Cadastro sem permissão para novas confirmações", 403);
+  const e = await elegivel(tx, { usuarioId }, agora);
+  exigir(e, "Cadastro sem permissão para novas confirmações", 403);
   const paradas = await tx.paradaTrecho.findMany({ where: { trechoId, ativa: true, id: { in: [dados.origemId, dados.destinoId] } } });
   const origem = paradas.find((p) => p.id === dados.origemId);
   const destino = paradas.find((p) => p.id === dados.destinoId);
@@ -73,7 +78,7 @@ async function inscreverTx(tx: Tx, trechoId: string, usuarioId: string, dados: z
   if (p.status === "EM_ESPERA") {
     await tx.alteracaoParticipacao.create({ data: { participacaoId: p.id, acao: "ENTRADA_FILA", realizadaPorId: operador?.id ?? usuarioId, motivo: operador?.motivo,
       dadosNovos: { status: "EM_ESPERA", ordemFila: p.ordemFila.toString() } } });
-    await promoverTx(tx, trechoId, agora, operador, e.id);
+    await promoverTx(tx, trechoId, agora, operador, e.id, { trecho: t, solicitante: e });
   }
   return tx.participacaoTrecho.findUniqueOrThrow({ where: { id: p.id }, select: participacaoSelect });
 }
@@ -122,8 +127,8 @@ export function cancelarPropria(id: string, usuarioId: string) {
     exigir(!p.trecho.iniciadoEm && agora < p.trecho.saidaPrevistaEm && ["ABERTO", "FECHADO"].includes(p.trecho.status), "Trecho não permite cancelamento");
     const limite = p.confirmacaoTardia && p.limiteEstornoEm ? p.limiteEstornoEm : p.trecho.limiteCancelamentoEm;
     exigir(p.status === "EM_ESPERA" || ((p.confirmacaoTardia || !p.trecho.inscricoesSuspensas) && agora <= limite), "Prazo de cancelamento encerrado");
-    await cancelarTx(tx, id, usuarioId, "Cancelamento solicitado pelo estudante");
-    await promoverTx(tx, p.trechoId, agora);
+    await cancelarTx(tx, id, usuarioId, "Cancelamento solicitado pelo estudante", { ...p, estudante: { usuarioId } });
+    await promoverTx(tx, p.trechoId, agora, undefined, undefined, { trecho: p.trecho });
     return tx.participacaoTrecho.findUniqueOrThrow({ where: { id }, select: participacaoSelect });
   });
 }

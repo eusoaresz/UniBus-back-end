@@ -8,7 +8,9 @@ if (!databaseUrl) {
   throw new Error("A variável de ambiente DATABASE_URL não foi definida.");
 }
 
-const adapter = new PrismaPg({ connectionString: databaseUrl });
+// Abrir conexão com a Neon (TLS, outra região) custa várias idas e voltas. O padrão do pg fecha conexão
+// ociosa em 10 s; mantendo por 5 min, a primeira ação depois de uma pausa curta não paga esse custo.
+const adapter = new PrismaPg({ connectionString: databaseUrl, idleTimeoutMillis: 5 * 60_000, keepAlive: true });
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
