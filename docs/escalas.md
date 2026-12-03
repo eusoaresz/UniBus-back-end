@@ -30,6 +30,8 @@ Dias: SEGUNDA a SEXTA; turnos: MANHA, TARDE e NOITE. Horários são minutos desd
 
 Escala ativa exige rota e veículo ativos e conta de motorista ativa com perfil MOTORISTA. Vínculos inexistentes retornam 404. A unicidade existente de `(diaSemana, turno, rotaId)` é preservada e retorna 409. O PATCH não reaplica defaults a campos omitidos. Não há exclusão física; desative para preservar referências.
 
+Trocar `motoristaId` ou `veiculoId` de uma escala ativa leva a troca às viagens futuras geradas por ela: trechos de viagens programadas, ainda não iniciados e que continuam com o motorista e o veículo antigos da escala (alocações feitas à mão numa viagem são respeitadas). Os estudantes confirmados recebem "Transporte atualizado". A resposta do PATCH inclui `viagensAtualizadas` e `falhas` (trechos que não puderam mudar, por exemplo por CNH, conflito de horário ou lotação). Horários e demais campos só valem para viagens geradas depois.
+
 ## Geração automática
 
 O servidor executa a geração ao iniciar e a cada seis horas. Escalas ativas com os três horários preenchidos podem gerar e publicar viagens para os próximos 30 dias, incluindo o dia atual quando a saída ainda não passou. O backend estima a duração da ida em 60 minutos. A saída precisa estar em um semestre letivo; a publicação revalida CNH, recursos, capacidade e conflitos. Sem operador ativo não há geração.
