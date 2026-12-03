@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { prisma } from "../../../lib/prisma";
-import { verificarToken, exigirOperador } from "../../shared/middlewares/auth";
+import { verificarToken, exigirOperador, type ReqUsuario } from "../../shared/middlewares/auth";
+import { alocarTx } from "../operacao/recursos.service";
+import { transacao } from "../operacao/operacao.shared";
 import { HttpError } from "../../shared/errors/http-error";
 import { idSchema } from "../usuarios/usuarios.schemas";
 import { executarTransacao } from "../carteira/carteira.financeiro";
@@ -46,13 +48,40 @@ router.post("/", async (req, res) => {
     return tx.escalaSemanal.create({ data: dados, include });
   }));
 });
-router.patch("/:id", async (req, res) => {
+// Leva a troca de motorista/veículo da escala para as viagens futuras geradas por ela. Só mexe nas que ainda
+// estão com o motorista e o veículo antigos da escala: alocação feita à mão numa viagem é respeitada.
+// Cada trecho é uma transação: um que não possa mudar (CNH, conflito, lotação) não impede os demais.
+async function atualizarViagensDaEscala(escalaId: string, antes: { motoristaId: string; veiculoId: string },
+  depois: { motoristaId: string; veiculoId: string }, operadorId: string) {
+  const trechos = await prisma.trechoViagem.findMany({ where: {
+    viagem: { escalaSemanalId: escalaId, status: "PROGRAMADA" }, status: { in: ["ABERTO", "FECHADO"] }, iniciadoEm: null,
+    saidaPrevistaEm: { gt: new Date() }, motoristaId: antes.motoristaId, veiculoId: antes.veiculoId,
+  }, orderBy: { saidaPrevistaEm: "asc" }, select: { id: true, saidaPrevistaEm: true, motoristaExtraId: true, veiculoExtraId: true } });
+  const resultado = { viagensAtualizadas: 0, falhas: [] as string[] };
+  for (const t of trechos) {
+    try {
+      await transacao((tx) => alocarTx(tx, t.id, { ...depois, motoristaExtraId: t.motoristaExtraId, veiculoExtraId: t.veiculoExtraId,
+        motivo: "Escala semanal alterada" }, operadorId));
+      resultado.viagensAtualizadas++;
+    } catch (erro) {
+      resultado.falhas.push(`${t.saidaPrevistaEm.toISOString()}: ${erro instanceof Error ? erro.message : String(erro)}`);
+    }
+  }
+  return resultado;
+}
+
+router.patch("/:id", async (req: ReqUsuario, res) => {
   const id = idSchema.parse(req.params.id), dados = editarEscalaSchema.parse(req.body);
-  res.json(await executarTransacao(prisma, async tx => {
+  const { atual, escala } = await executarTransacao(prisma, async tx => {
     const atual = await tx.escalaSemanal.findUnique({ where: { id } });
     if (!atual) throw new HttpError(404, "Escala não encontrada");
     await validar(tx, { ...atual, ...dados });
-    return tx.escalaSemanal.update({ where: { id }, data: dados, include });
-  }));
+    return { atual, escala: await tx.escalaSemanal.update({ where: { id }, data: dados, include }) };
+  });
+  const mudouRecurso = escala.motoristaId !== atual.motoristaId || escala.veiculoId !== atual.veiculoId;
+  const propagacao = mudouRecurso && escala.ativa
+    ? await atualizarViagensDaEscala(id, atual, escala, req.usuarioId!)
+    : { viagensAtualizadas: 0, falhas: [] };
+  res.json({ ...escala, ...propagacao });
 });
 export default router;

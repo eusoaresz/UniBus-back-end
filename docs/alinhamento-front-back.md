@@ -24,7 +24,7 @@ Comparação do código e dos contratos HTTP. As alterações desta entrega fica
 
 - A lista de trechos passa a retornar `inscricoesSuspensas`, como já fazia o detalhe. Antes, a tela podia oferecer uma ação que seria recusada por suspensão.
 - Lista e detalhe retornam `viagem.rotaId`, permitindo comparar preferências sem depender do nome histórico da rota.
-- A lista aceita filtros opcionais de data local da saída, turno, rota e sentido, mantendo o array e os parâmetros de paginação existentes. Exemplo: `GET /api/v1/operacao/trechos?data=2026-11-16&turno=NOITE&sentido=VOLTA&pagina=1&limite=20`. `desde` (data) devolve só trechos que saem a partir daquele dia local, para o app não baixar o histórico inteiro.
+- A lista aceita filtros opcionais de data local da saída, turno, rota e sentido, mantendo o array e os parâmetros de paginação existentes. Exemplo: `GET /api/v1/operacao/trechos?data=2026-11-16&turno=NOITE&sentido=VOLTA&pagina=1&limite=20`. `desde` (data) devolve só trechos que saem a partir daquele dia local, para o app não baixar o histórico inteiro. `resumo=1` devolve em cada trecho só as paradas que a lista usa (a primeira, a última, a da unidade do estudante e o ponto de embarque escolhido); a lista completa continua em `GET /trechos/:id`.
 - Participações retornam `confirmacaoTardia`, além do `limiteEstornoEm` já existente. Isso permite à tela distinguir a janela excepcional de cancelamento.
 - A documentação de escalas passa a refletir a geração automática já implementada no backend.
 
@@ -42,7 +42,7 @@ Sem migração ou alteração de banco, tarifa, saldo mínimo, prazos, permissõ
 
 ## Repassar à equipe do operador
 
-- Escala ativa com horários completos habilita geração/publicação automática dos próximos 30 dias; a rotina roda ao iniciar o servidor e a cada seis horas. Na criação, enviar `ativa: false` quando for apenas preparação. Alterar/desativar não muda viagens existentes. Conferir [escalas](escalas.md).
+- Escala ativa com horários completos habilita geração/publicação automática dos próximos 30 dias; a rotina roda ao iniciar o servidor e a cada seis horas. Na criação, enviar `ativa: false` quando for apenas preparação. Trocar motorista ou veículo da escala atualiza as viagens futuras geradas por ela; horários e desativação só valem para as próximas geradas. Conferir [escalas](escalas.md).
 - O painel publicado ainda não oferece foto própria no perfil; integrar as rotas `/usuarios/me/foto`. A alteração administrativa da foto de outro cadastro continua exigindo motivo.
 - Manter chaves de idempotência em repetições de aprovação, registro de dinheiro e estorno. Não presumir que uma falha de rede desfez a operação financeira.
 

@@ -29,12 +29,35 @@ const motorista: RequestHandler = (req: ReqUsuario, _res, next) => {
   next();
 };
 
-router.get("/trechos", responder(async (req) => {
-  const { pagina, limite, data, desde, turno, rotaId, sentido } = s.listarTrechosSchema.parse(req.query);
+// Lista resumida: as ~22 paradas de cada trecho são a maior parte da resposta, e a lista só mostra a primeira,
+// a última, a da faculdade e o ponto de embarque do estudante. Os pontos do estudante saem junto com os trechos
+// e as paradas numa consulta só, para não somar idas ao banco (no Render cada uma custa ~0,35 s).
+async function pontosDoEstudante(usuarioId: string) {
+  const [estudante, preferencias] = await Promise.all([
+    prisma.estudante.findUnique({ where: { usuarioId }, select: { unidadeEnsino: { select: { pontoParadaId: true } } } }),
+    prisma.preferencias.findUnique({ where: { usuarioId }, select: { pontoEmbarqueId: true } }),
+  ]);
+  return [estudante?.unidadeEnsino.pontoParadaId, preferencias?.pontoEmbarqueId].filter((id): id is string => Boolean(id));
+}
+type ParadaResumida = { id: string; trechoId: string; pontoParadaId: string; nome: string; cidade: string; ordem: number };
+function paradasResumidas(trechoIds: string[], meus: string[]) {
+  return prisma.$queryRaw<ParadaResumida[]>`
+    SELECT p."id", p."trechoId", p."pontoParadaId", p."nome", p."cidade", p."ordem" FROM "ParadaTrecho" p
+    WHERE p."trechoId" = ANY(${trechoIds}::uuid[]) AND p."ativa" AND (
+      p."ordem" = 1 OR p."pontoParadaId" = ANY(${meus}::uuid[]) OR
+      p."ordem" = (SELECT MAX(q."ordem") FROM "ParadaTrecho" q WHERE q."trechoId" = p."trechoId" AND q."ativa"))
+    ORDER BY p."ordem"`;
+}
+
+router.get("/trechos", responder(async (req: ReqUsuario) => {
+  const { pagina, limite, data, desde, resumo, turno, rotaId, sentido } = s.listarTrechosSchema.parse(req.query);
   // O calendário do estudante usa o dia da saída do trecho em Pedro Osório,
   // inclusive quando a volta acontece no dia seguinte à ida.
   const inicio = data ? new Date(`${data}T00:00:00-03:00`) : undefined;
-  return prisma.trechoViagem.findMany({ where: {
+  const meusPontos = resumo ? pontosDoEstudante(req.usuarioId!) : null;
+  // Se a consulta dos trechos falhar antes, o erro desta não fica "sem tratamento" (derrubaria o processo).
+  meusPontos?.catch(() => undefined);
+  const trechos = await prisma.trechoViagem.findMany({ where: {
     status: { not: "RASCUNHO" },
     ...(inicio ? { saidaPrevistaEm: { gte: inicio, lt: new Date(inicio.getTime() + 86400000) } } : {}),
     ...(desde ? { AND: [{ saidaPrevistaEm: { gte: new Date(`${desde}T00:00:00-03:00`) } }] } : {}),
@@ -46,9 +69,12 @@ router.get("/trechos", responder(async (req) => {
       limiteConfirmacaoEm: true, limiteCancelamentoEm: true, tarifa: true, capacidade: true, capacidadeExtra: true,
       inscricoesSuspensas: true,
       viagem: { select: { rotaId: true, nomeRota: true, turno: true } },
-      paradas: { where: { ativa: true }, orderBy: { ordem: "asc" }, select: { id: true, pontoParadaId: true, nome: true, cidade: true, ordem: true } },
+      ...(resumo ? {} : { paradas: { where: { ativa: true }, orderBy: { ordem: "asc" as const }, select: { id: true, pontoParadaId: true, nome: true, cidade: true, ordem: true } } }),
       _count: { select: { participacoes: { where: { status: "CONFIRMADA" } } } } },
   });
+  if (!meusPontos || !trechos.length) return trechos;
+  const paradas = await paradasResumidas(trechos.map((t) => t.id), await meusPontos);
+  return trechos.map((t) => ({ ...t, paradas: paradas.filter((p) => p.trechoId === t.id).map(({ trechoId: _, ...p }) => p) }));
 }));
 router.get("/trechos/me", motorista, responder(async (req) => {
   return atendimentoMotorista.meusAtendimentos(req.usuarioId!, s.listarTrechosSchema.parse(req.query));

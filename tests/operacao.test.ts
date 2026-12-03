@@ -831,6 +831,24 @@ test("consulta de trechos informa suspensao e rota sem expor rascunhos", async (
   assert.equal((await request("GET", `/trechos/${v.trechos[1].id}`, a.usuarioId)).status, 404);
 });
 
+test("lista resumida traz só as pontas e as paradas do estudante", async () => {
+  const v = await publicar(), a = await aluno(), t = v.trechos[0];
+  // Ida com 5 paradas: pontos[0..2] (pontos[2] é a da faculdade do aluno) e mais duas no fim.
+  for (const [i, nome] of ["Extra A", "Extra B"].entries()) {
+    const ponto = await prisma.pontoParada.create({ data: { nome, cidade: "Pelotas" } });
+    await prisma.paradaTrecho.create({ data: { trechoId: t.id, versao: 1, pontoParadaId: ponto.id, ordem: 4 + i, nome, cidade: "Pelotas" } });
+  }
+  const ordens = async (query: string) => {
+    const lista = await (await request("GET", `/trechos?rotaId=${v.rotaId}&sentido=IDA${query}`, a.usuarioId)).json() as any[];
+    return lista[0].paradas.map((p: any) => p.ordem);
+  };
+  assert.deepEqual(await ordens(""), [1, 2, 3, 4, 5]);
+  assert.deepEqual(await ordens("&resumo=1"), [1, 3, 5]);
+  await prisma.preferencias.create({ data: { usuarioId: a.usuarioId, pontoEmbarqueId: pontos[1] } });
+  assert.deepEqual(await ordens("&resumo=1"), [1, 2, 3, 5]);
+  assert.equal((await request("GET", `/trechos?resumo=sim`, a.usuarioId)).status, 400);
+});
+
 test("calendario filtra pelo dia local da saida e combina turno rota sentido e paginacao", async () => {
   const v = await publicar(), a = await aluno();
   await prisma.trechoViagem.update({ where: { id: v.trechos[0].id }, data: {
@@ -1084,6 +1102,27 @@ test("escalas geram e publicam as viagens dos proximos dias sem repetir nem trav
   await prisma.viagem.update({ where: { id: viagens[0].id }, data: { status: "CANCELADA" } });
   assert.equal((await gerarViagensDasEscalas()).criadas, 0);
   assert.equal(await prisma.viagem.count({ where: { rotaId: rota.id } }), 5);
+
+  // Editar a escala leva o motorista novo às viagens futuras dela, menos a cancelada e a alocada à mão.
+  const manual = await motorista(), novo = await motorista();
+  await recursos.alocar(viagens[1].trechos[0].id, { motoristaId: manual.id, veiculoId: v.id, motoristaExtraId: null, veiculoExtraId: null, motivo: "Troca pontual" }, operadorId);
+  const editarEscala = async (body: unknown) => {
+    const r = await fetch(`${base.replace("/operacao", "/escalas")}/${segunda.id}`, { method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt.sign({ id: operadorId }, process.env.JWT_SECRET!, { expiresIn: "1h" })}` },
+      body: JSON.stringify(body) });
+    assert.equal(r.status, 200, await r.clone().text());
+    return await r.json() as any;
+  };
+  const editada = await editarEscala({ motoristaId: novo.id });
+  assert.equal(editada.motorista.id, novo.id);
+  assert.equal(editada.viagensAtualizadas, 7); // 4 viagens x 2 trechos, menos o trecho alocado à mão
+  assert.deepEqual(editada.falhas, []);
+  const depois = await prisma.trechoViagem.findMany({ where: { viagem: { rotaId: rota.id } }, include: { viagem: true } });
+  assert.equal(depois.filter((t) => t.motoristaId === novo.id).length, 7);
+  assert.equal(depois.find((t) => t.id === viagens[1].trechos[0].id)!.motoristaId, manual.id);
+  assert.ok(depois.filter((t) => t.viagem.id === viagens[0].id).every((t) => t.motoristaId === m.id));
+  // Sem trocar motorista nem veículo, nada muda nas viagens.
+  assert.equal((await editarEscala({ saidaIdaMinuto: 360 })).viagensAtualizadas, 0);
 });
 
 test("execucao automatica inicia na saida e conclui 1h apos a chegada, apurando faltas so com embarques", async () => {
