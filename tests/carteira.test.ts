@@ -150,6 +150,32 @@ test("dinheiro só pelo operador, com crédito e estorno integral idempotentes",
   assert.equal(repetido.body.id, original.body.id); assert.equal(await saldo(), "0.00");
 });
 
+test("resumo e lista de recargas filtram por período em horário de Brasília e por forma", async () => {
+  const dinheiro = async (valor: string) =>
+    (await api("POST", "/operador/recargas/dinheiro", operador, { estudanteId: aluno.id, valor, chaveIdempotencia: randomUUID() })).body;
+  const d5 = await dinheiro("5.00"), d3 = await dinheiro("3.00");
+  await api("POST", `/operador/recargas/${d3.id}/estornar`, operador, { chaveIdempotencia: randomUUID(), motivo: "Registro indevido" });
+  const p7 = await pix("7.00"); await aprovar(p7.id);
+  const p10 = await pix("10.00");
+  const fora = await dinheiro("50.00");
+  // 10/03 em Brasília: 12h, e 23h30 (já é 11/03 em UTC). O de fora é 09/03 às 23h em Brasília.
+  const quando = async (id: string, iso: string) => prisma.recarga.update({ where: { id }, data: { criadoEm: new Date(iso) } });
+  await quando(d5.id, "2020-03-10T15:00:00Z"); await quando(d3.id, "2020-03-10T15:00:00Z");
+  await quando(p7.id, "2020-03-10T15:00:00Z"); await quando(p10.id, "2020-03-11T02:30:00Z");
+  await quando(fora.id, "2020-03-10T02:00:00Z");
+  const r = await api("GET", "/operador/recargas/resumo?desde=2020-03-10&ate=2020-03-10", operador);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.aprovadas, { quantidade: 3, total: "15.00" });
+  assert.deepEqual(r.body.porForma, { PIX: { quantidade: 1, total: "7.00" }, DINHEIRO: { quantidade: 2, total: "8.00" } });
+  assert.deepEqual(r.body.estornadas, { quantidade: 1, total: "3.00" });
+  assert.equal(r.body.liquido, "12.00");
+  assert.deepEqual(r.body.pendentes, { quantidade: 1, total: "10.00" });
+  const lista = await api("GET", "/operador/recargas?desde=2020-03-10&ate=2020-03-10&formaPagamento=PIX", operador);
+  assert.deepEqual(lista.body.dados.map((x: any) => x.valor).sort(), ["10.00", "7.00"]);
+  assert.equal((await api("GET", "/operador/recargas/resumo?desde=2020-03-11&ate=2020-03-10", operador)).status, 400);
+  assert.equal((await api("GET", "/operador/recargas/resumo", aluno.usuarioId)).status, 403);
+});
+
 test("débito no limite e estorno da cobrança, sem novos efeitos ao repetir", async () => {
   await prisma.carteira.update({ where: { id: aluno.carteira!.id }, data: { saldo: "-18.00" } });
   const p = await participacao();
@@ -215,7 +241,7 @@ test("estudante, usuário e carteira são criados juntos e matrícula é única 
   assert.equal(r.status, 201, JSON.stringify(r.body)); assert.equal(r.body.carteira.saldo, "0.00"); assert.equal(r.body.statusCadastro, "APROVADO");
   assert.equal(r.body.carteira.limiteCredito, "20.00");
   assert.equal(r.body.analisadoPor.id, operador);
-  assert.equal(r.body.usuario.status, "AGUARDANDO_ATIVACAO");
+  assert.equal(r.body.usuario.status, "ATIVA");
   assert.equal(JSON.stringify(r.body).includes(dados.cpf), false);
   assert.equal(JSON.stringify(r.body).includes("senhaHash"), false);
   const outro = await api("POST", "/estudantes", operador, { ...dados, cpf: "11144477735", email: "outro@example.com" });

@@ -3,7 +3,7 @@ import type { Prisma } from "../../../generated/prisma";
 import { prisma } from "../../../lib/prisma";
 import { debitar } from "../carteira/carteira.financeiro";
 import { inscricaoSchema, inscricaoDuplaSchema } from "./operacao.schemas";
-import { transacao, trechoTx, exigir, notificar, cancelarTx, participacaoSelect, type Tx } from "./operacao.shared";
+import { transacao, trechoTx, exigir, notificar, cancelarTx, participacaoSelect, embarqueRegistrado, type Tx } from "./operacao.shared";
 
 export async function elegivel(tx: Tx, estudante: string | { id: string } | { usuarioId: string }, agora: Date) {
   const e = await tx.estudante.findUnique({ where: typeof estudante === "string" ? { id: estudante } : estudante, include: {
@@ -134,6 +134,6 @@ export function cancelarPropria(id: string, usuarioId: string) {
 }
 
 export function minhasParticipacoes(usuarioId: string, pagina: number, limite: number) {
-  return prisma.participacaoTrecho.findMany({ where: { estudante: { usuarioId } }, select: participacaoSelect,
+  return prisma.participacaoTrecho.findMany({ where: { estudante: { usuarioId } }, select: { ...participacaoSelect, embarques: embarqueRegistrado },
     skip: (pagina - 1) * limite, take: limite, orderBy: [{ criadoEm: "desc" }, { id: "desc" }] });
 }

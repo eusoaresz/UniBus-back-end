@@ -13,6 +13,8 @@ export const participacaoSelect = {
   status: true, alocacao: true, ordemFila: true, cicloConfirmacao: true,
   confirmadaEm: true, canceladaEm: true, limiteEstornoEm: true, confirmacaoTardia: true,
 } as const;
+// O app mostra "Embarque confirmado" quando o motorista registra o embarque.
+export const embarqueRegistrado = { where: { status: "REGISTRADO" as const }, select: { registradoEm: true }, take: 1 };
 export function exigir(condicao: unknown, mensagem: string, status = 409): asserts condicao {
   if (!condicao) throw new HttpError(status, mensagem);
 }
