@@ -32,7 +32,7 @@ export const estudanteDetalheSelect = {
 
 export const estudanteListaSelect = {
   id: true, matricula: true, statusCadastro: true,
-  usuario: { select: { nome: true } },
+  usuario: { select: { nome: true, status: true } },
   unidadeEnsino: { select: {
     id: true, nome: true,
     instituicaoEnsino: { select: { id: true, nome: true } },
@@ -93,6 +93,7 @@ export function estudanteListaDto(estudante: EstudanteLista) {
     id: estudante.id,
     matricula: estudante.matricula,
     nomeCompleto: estudante.usuario.nome,
+    statusConta: estudante.usuario.status,
     statusCadastro: estudante.statusCadastro,
     unidadeEnsino: {
       id: estudante.unidadeEnsino.id,

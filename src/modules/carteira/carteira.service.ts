@@ -61,9 +61,40 @@ export async function listarCarteiras({ pagina, limite, nome, cpf }: z.infer<typ
   return paginar(registros, pagina, limite);
 }
 
+function filtroPeriodo({ desde, ate, formaPagamento }: z.infer<typeof schemas.resumoRecargasSchema>): Prisma.RecargaWhereInput {
+  const fim = ate ? new Date(`${ate}T00:00:00-03:00`) : undefined;
+  fim?.setUTCDate(fim.getUTCDate() + 1);
+  return { formaPagamento, criadoEm: { gte: desde ? new Date(`${desde}T00:00:00-03:00`) : undefined, lt: fim } };
+}
+
+export async function resumoRecargas(filtro: z.infer<typeof schemas.resumoRecargasSchema>) {
+  const where = filtroPeriodo(filtro);
+  const grupos = await prisma.recarga.groupBy({ by: ["status", "formaPagamento"], where, _count: { _all: true }, _sum: { valor: true } });
+  const estornadas = await prisma.recarga.aggregate({ where: { ...where, status: "APROVADA", credito: { is: { estorno: { isNot: null } } } },
+    _count: { _all: true }, _sum: { valor: true } });
+  const somar = (filtrar: (g: (typeof grupos)[number]) => boolean) => {
+    const escolhidos = grupos.filter(filtrar);
+    return { quantidade: escolhidos.reduce((n, g) => n + g._count._all, 0),
+      total: escolhidos.reduce((t, g) => t.plus(g._sum.valor ?? 0), new Prisma.Decimal(0)) };
+  };
+  const aprovadas = somar((g) => g.status === "APROVADA");
+  const estorno = { quantidade: estornadas._count._all, total: estornadas._sum.valor ?? new Prisma.Decimal(0) };
+  return {
+    periodo: { desde: filtro.desde ?? null, ate: filtro.ate ?? null },
+    aprovadas,
+    porForma: { PIX: somar((g) => g.status === "APROVADA" && g.formaPagamento === "PIX"),
+      DINHEIRO: somar((g) => g.status === "APROVADA" && g.formaPagamento === "DINHEIRO") },
+    estornadas: estorno,
+    liquido: aprovadas.total.minus(estorno.total),
+    pendentes: somar((g) => g.status === "PENDENTE"),
+    rejeitadas: somar((g) => g.status === "REJEITADA"),
+    canceladas: somar((g) => g.status === "CANCELADA"),
+  };
+}
+
 export async function listarRecargas(filtro: z.infer<typeof schemas.recargasFiltroSchema>, carteiraId?: string) {
   const { pagina, limite, ordem, status } = filtro;
-  const registros = await prisma.recarga.findMany({ where: { carteiraId, status },
+  const registros = await prisma.recarga.findMany({ where: { carteiraId, status, ...filtroPeriodo(filtro) },
     skip: (pagina - 1) * limite, take: limite + 1, orderBy: [{ criadoEm: ordem }, { id: ordem }], include: recargaInclude });
   const pendentes = await prisma.recarga.groupBy({ by: ["carteiraId"],
     where: { carteiraId: { in: [...new Set(registros.map((r) => r.carteiraId))] }, status: "PENDENTE" }, _count: { _all: true } });

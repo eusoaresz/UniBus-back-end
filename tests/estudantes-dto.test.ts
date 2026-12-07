@@ -45,7 +45,8 @@ test("detalhe inclui análise somente no contrato administrativo", () => {
 test("listagem obtém nome da relação e não expõe contatos ou análise", () => {
   const dto = estudanteListaDto(registro);
   assert.equal(dto.nomeCompleto, "Maria");
-  assert.deepEqual(estudanteListaSelect.usuario.select, { nome: true });
+  assert.equal(dto.statusConta, registro.usuario.status);
+  assert.deepEqual(estudanteListaSelect.usuario.select, { nome: true, status: true });
   for (const campo of ["usuario", "observacaoAnalise", "comprovantes", "previsaoConclusao"]) {
     assert.equal(campo in dto, false);
   }
