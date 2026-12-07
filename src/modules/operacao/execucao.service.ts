@@ -31,6 +31,10 @@ export function iniciar(id: string, operadorId: string) {
     await tx.alteracaoTrecho.create({ data: { trechoId: id, motivo: "Início do trecho", realizadaPorId: operadorId,
       dadosAnteriores: { status: t.status }, dadosNovos: { status: atual.status } } });
     await atualizarViagem(tx, t.viagemId);
+    for (const p of await tx.participacaoTrecho.findMany({ where: { trechoId: id, status: "CONFIRMADA" }, select: { id: true, estudante: { select: { usuarioId: true } } } })) {
+      await notificar(tx, p.estudante.usuarioId, `inicio:${p.id}`, "Viagem iniciada",
+        `A ${t.sentido === "IDA" ? "ida" : "volta"} da rota ${t.viagem.nomeRota} já começou. Fique atento ao seu ponto de embarque.`);
+    }
     return atual;
   });
 }

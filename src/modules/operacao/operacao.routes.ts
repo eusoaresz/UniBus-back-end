@@ -11,7 +11,7 @@ import * as execucao from "./execucao.service";
 import * as vans from "./van.service";
 import * as disciplina from "./disciplina.service";
 import * as atendimentoMotorista from "./motorista.service";
-import { exigir, participacaoSelect, transacao } from "./operacao.shared";
+import { embarqueRegistrado, exigir, participacaoSelect, transacao } from "./operacao.shared";
 
 const router = Router();
 router.use(verificarToken);
@@ -94,7 +94,8 @@ router.get("/trechos/:id", responder(async (req) => {
       _count: { select: { participacoes: { where: { status: "CONFIRMADA" } } } } } });
   exigir(trecho, "Trecho não encontrado", 404);
   return { ...trecho, minhaParticipacao: req.usuarioPerfil === "ESTUDANTE"
-    ? await prisma.participacaoTrecho.findFirst({ where: { trechoId: trecho.id, estudante: { usuarioId: req.usuarioId! } }, select: participacaoSelect }) : null };
+    ? await prisma.participacaoTrecho.findFirst({ where: { trechoId: trecho.id, estudante: { usuarioId: req.usuarioId! } },
+      select: { ...participacaoSelect, embarques: embarqueRegistrado } }) : null };
 }));
 router.get("/participacoes/minhas", estudante, responder((req) => {
   const p = s.paginaSchema.parse(req.query); return participacoes.minhasParticipacoes(req.usuarioId!, p.pagina, p.limite);
@@ -162,7 +163,9 @@ router.post("/faltas/:id/analisar", responder((req) => {
 router.get("/estudantes/:id/disciplina", responder(async (req) => {
   const p = s.paginaSchema.parse(req.query), estudanteId = id(req);
   exigir(await prisma.estudante.findUnique({ where: { id: estudanteId }, select: { id: true } }), "Estudante não encontrado", 404);
-  return { faltas: await prisma.falta.findMany({ where: { estudanteId }, skip: (p.pagina - 1) * p.limite, take: p.limite, orderBy: { criadoEm: "desc" } }),
+  return { faltas: await prisma.falta.findMany({ where: { estudanteId }, skip: (p.pagina - 1) * p.limite, take: p.limite, orderBy: { criadoEm: "desc" },
+    // O painel mostra de qual viagem é a falta.
+    include: { participacao: { select: { trecho: { select: { sentido: true, saidaPrevistaEm: true, viagem: { select: { nomeRota: true } } } } } } } }),
     advertencias: await prisma.advertencia.findMany({ where: { estudanteId }, take: 100, orderBy: { criadoEm: "desc" } }) };
 }));
 router.post("/estudantes/:id/disciplina/liberar", responder(async (req) => {

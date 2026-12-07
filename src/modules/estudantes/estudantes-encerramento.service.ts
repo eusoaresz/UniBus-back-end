@@ -3,7 +3,7 @@ import { HttpError } from "../../shared/errors/http-error";
 import { cancelarTx } from "../operacao/operacao.shared";
 import { promoverTx } from "../operacao/participacoes.service";
 import { estudanteDetalheDto, estudanteDetalheSelect } from "./estudantes.dto";
-import { validarUnidade } from "./estudantes.service";
+import { avisarCadastroTx, validarUnidade } from "./estudantes.service";
 
 export function alterarEncerramento(id: string, operadorId: string, motivo: string, reabrir = false) {
   return transacaoPerfil(operadorId, async tx => {
@@ -27,8 +27,9 @@ export function alterarEncerramento(id: string, operadorId: string, motivo: stri
       for (const p of participacoes) await cancelarTx(tx, p.id, operadorId, motivo);
       for (const trechoId of new Set(participacoes.map(p => p.trechoId))) await promoverTx(tx, trechoId, new Date());
     }
-    await tx.alteracaoPerfil.create({ data: { usuarioId: estudante.usuarioId, realizadaPorId: operadorId, motivo,
+    const registro = await tx.alteracaoPerfil.create({ data: { usuarioId: estudante.usuarioId, realizadaPorId: operadorId, motivo,
       dadosAnteriores: { estudanteId: id, statusCadastro: estudante.statusCadastro }, dadosNovos: { estudanteId: id, statusCadastro } } });
+    await avisarCadastroTx(tx, estudante.usuarioId, registro.id, reabrir ? "REABERTO" : "ENCERRADO", motivo);
     return estudanteDetalheDto(await tx.estudante.findUniqueOrThrow({ where: { id }, select: estudanteDetalheSelect }));
   });
 }

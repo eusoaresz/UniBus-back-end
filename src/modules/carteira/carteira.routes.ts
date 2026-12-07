@@ -28,6 +28,7 @@ operadorCarteiraRouter.get("/carteiras", responder((req) => service.listarCartei
 operadorCarteiraRouter.get("/carteiras/:estudanteId", responder((req) => service.carteiraEstudante(s.idSchema.parse(req.params.estudanteId))));
 operadorCarteiraRouter.get("/carteiras/:estudanteId/extrato", responder(async (req) => service.extrato((await service.carteiraEstudante(s.idSchema.parse(req.params.estudanteId))).id, s.paginaSchema.parse(req.query))));
 operadorCarteiraRouter.get("/recargas", responder((req) => service.listarRecargas(s.recargasFiltroSchema.parse(req.query))));
+operadorCarteiraRouter.get("/recargas/resumo", responder((req) => service.resumoRecargas(s.resumoRecargasSchema.parse(req.query))));
 operadorCarteiraRouter.post("/recargas/dinheiro", responder((req) => service.registrarDinheiro(req.usuarioId!, s.dinheiroSchema.parse(req.body)), 201));
 operadorCarteiraRouter.post("/recargas/:id/aprovar", responder((req) => service.analisarRecarga(s.idSchema.parse(req.params.id), req.usuarioId!, true, s.aprovarSchema.parse(req.body))));
 operadorCarteiraRouter.post("/recargas/:id/rejeitar", responder((req) => service.analisarRecarga(s.idSchema.parse(req.params.id), req.usuarioId!, false, s.rejeitarSchema.parse(req.body))));

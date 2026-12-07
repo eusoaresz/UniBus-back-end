@@ -181,6 +181,8 @@ test("QR e embarque respeitam motorista e nao cobram outra vez; conclusao conta 
   const q = await inscricoes.inscrever(t.id, b.usuarioId, entrada(t));
   const qr = await execucao.gerarQr(p.id, a.usuarioId);
   await execucao.iniciar(t.id, operadorId);
+  await execucao.iniciar(t.id, operadorId);
+  assert.equal(await prisma.notificacao.count({ where: { usuarioId: a.usuarioId, titulo: "Viagem iniciada" } }), 1);
   const estranho = await motorista();
   await assert.rejects(execucao.embarcar(t.id, { qr: qr.qr }, { id: estranho.usuarioId, perfil: "MOTORISTA" }), /atribu/);
   await execucao.embarcar(t.id, { qr: qr.qr }, { id: v.motorista.usuarioId, perfil: "MOTORISTA" });
@@ -191,6 +193,21 @@ test("QR e embarque respeitam motorista e nao cobram outra vez; conclusao conta 
   assert.equal(await prisma.falta.count({ where: { participacaoId: q.id } }), 1);
   assert.equal(await prisma.falta.count({ where: { participacaoId: p.id } }), 0);
   assert.equal((await prisma.carteira.findUniqueOrThrow({ where: { estudanteId: b.id } })).saldo.toFixed(2), "98.00");
+});
+
+test("encerramento cancela presenca futura, devolve a passagem e avisa o estudante", async () => {
+  const { alterarEncerramento } = await import("../src/modules/estudantes/estudantes-encerramento.service");
+  const v = await publicar(), t = v.trechos[0], a = await aluno();
+  const p = await inscricoes.inscrever(t.id, a.usuarioId, entrada(t));
+  assert.equal(p.status, "CONFIRMADA");
+  await alterarEncerramento(a.id, operadorId, "Formatura");
+  assert.equal((await prisma.participacaoTrecho.findUniqueOrThrow({ where: { id: p.id } })).status, "CANCELADA");
+  assert.equal((await prisma.carteira.findUniqueOrThrow({ where: { estudanteId: a.id } })).saldo.toFixed(2), "100.00");
+  const avisos = await prisma.notificacao.findMany({ where: { usuarioId: a.usuarioId, titulo: { startsWith: "Cadastro" } } });
+  assert.deepEqual(avisos.map((n) => n.titulo), ["Cadastro encerrado"]);
+  assert.match(avisos[0].mensagem, /Motivo: Formatura$/);
+  await alterarEncerramento(a.id, operadorId, "Retorno ao curso", true);
+  assert.equal(await prisma.notificacao.count({ where: { usuarioId: a.usuarioId, titulo: "Cadastro reaberto" } }), 1);
 });
 
 test("cancelamento invalida QR antigo e reconfirmacao gera novo ciclo", async () => {
@@ -284,6 +301,8 @@ test("disciplina 3/4/8/12 preserva cobranca, bloqueia acesso e estorna futuras",
   const falta = await prisma.falta.findFirstOrThrow({ where: { estudanteId: a.id } });
   await disciplina.justificarFalta(falta.id, a.usuarioId, "Justificativa de teste");
   await disciplina.analisarFalta(falta.id, operadorId, true, "Justificativa aceita");
+  const ficha = (await (await request("GET", `/estudantes/${a.id}/disciplina`, operadorId)).json()) as any;
+  assert.ok(ficha.faltas.find((f: any) => f.id === falta.id).participacao.trecho.viagem.nomeRota);
   assert.equal(await prisma.falta.count({ where: { estudanteId: a.id, justificada: false } }), 11);
   assert.equal((await request("GET", "/participacoes/minhas", a.usuarioId)).status, 403);
   await disciplina.liberarDisciplina(a.id, semestreId, operadorId, "Revisao presencial");
@@ -969,6 +988,11 @@ test("resumo separa onibus e extra, ignora espera e cancelados e atualiza embarq
   assert.equal((await resumo(v.motorista.usuarioId)).paradas[0].embarcadosNaOrigem, 1);
   assert.equal((await resumo(extra.usuarioId)).totais.semEmbarque, 1);
   assert.equal((await prisma.carteira.findUniqueOrThrow({ where: { estudanteId: a.id } })).saldo.toFixed(2), saldoAntes);
+  const embarquesDoEstudante = async () => ((await (await request("GET", `/trechos/${t.id}`, a.usuarioId)).json()) as any)
+    .minhaParticipacao.embarques.length;
+  assert.equal(await embarquesDoEstudante(), 1);
+  const minhas = (await (await request("GET", "/participacoes/minhas", a.usuarioId)).json()) as any[];
+  assert.equal(minhas.find(x => x.id === p.id).embarques.length, 1);
   // Desfazer: operador ou o motorista do veículo, com motivo; outro motorista e estudante não. Pode registrar de novo depois.
   const registrado = await prisma.embarque.findFirstOrThrow({ where: { participacaoId: p.id, status: "REGISTRADO" } });
   const url = `/embarques/${registrado.id}/estornar`;
@@ -978,6 +1002,7 @@ test("resumo separa onibus e extra, ignora espera e cancelados e atualiza embarq
   assert.equal((await request("POST", url, v.motorista.usuarioId, { motivo: "Marcado por engano" })).status, 200);
   assert.equal((await request("POST", url, operadorId, { motivo: "De novo" })).status, 409);
   assert.deepEqual((await resumo(v.motorista.usuarioId)).totais, { confirmados: 1, embarcados: 0, semEmbarque: 1 });
+  assert.equal(await embarquesDoEstudante(), 0);
   const novo = await request("POST", `/trechos/${t.id}/embarques`, v.motorista.usuarioId, { participacaoId: p.id });
   assert.equal(novo.status, 200);
   assert.equal(((await novo.json()) as any).status, "REGISTRADO");

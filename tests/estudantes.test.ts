@@ -34,6 +34,7 @@ let jaCadastrado: boolean;
 let ultimoCadastro: any;
 let criacoesCarteira: number;
 const restaurar: Array<() => void> = [];
+let notificacoes: any[] = [];
 
 function selecionar(registro: any, select: any): any {
   if (!registro) return null;
@@ -65,7 +66,7 @@ before(async () => {
     const { usuario, carteira, unidadeEnsino, analisadoPor, ...campos } = args.data;
     estudante = {
       ...estudante, ...campos,
-      usuario: { ...estudante.usuario, ...usuario.create, status: "AGUARDANDO_ATIVACAO" },
+      usuario: { ...estudante.usuario, ...usuario.create },
       unidadeEnsinoId: unidadeEnsino.connect.id,
       analisadoPor: { id: analisadoPor.connect.id, nome: "Operador" },
       carteira: carteira ? { id: "carteira", saldo: new Prisma.Decimal(0), limiteCredito: new Prisma.Decimal(20) } : null,
@@ -102,7 +103,10 @@ before(async () => {
     return { ...args.data, id: estudanteId, criadoEm: data, atualizadoEm: data };
   });
   substituir(prisma, "$transaction", async (fn: any) => fn(prisma));
-  substituir(prisma.alteracaoPerfil, "create", async (args: any) => args.data);
+  substituir(prisma.alteracaoPerfil, "create", async (args: any) => ({ id: `alteracao-${notificacoes.length}`, ...args.data }));
+  substituir(prisma.preferenciasNotificacao, "findUnique", async () => null);
+  substituir(prisma.notificacao, "createMany", async (args: any) => { notificacoes.push(...args.data); return { count: 1 }; });
+  substituir(prisma.notificacao, "findUniqueOrThrow", async () => ({ id: "notificacao", alertaHabilitado: false }));
   substituir(comprovantesStorage, "salvar", async () => {
     salvos++; return { chave: "chave-privada", remover: async () => { removidos++; } };
   });
@@ -112,6 +116,7 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/estudantes`;
 });
 beforeEach(() => {
+  notificacoes = [];
   perfil = "OPERADOR"; conflito = false; unidadeAtiva = true; jaCadastrado = false;
   erroPersistencia = false; salvos = 0; removidos = 0; atualizacoes = []; metadados = undefined;
   ultimoCadastro = undefined; criacoesCarteira = 0;
@@ -168,6 +173,7 @@ test("cadastro cria usuário, estudante aprovado e carteira sem aceitar campos a
   assert.equal(body.statusCadastro, "APROVADO");
   assert.deepEqual(body.carteira, { id: "carteira", saldo: "0.00", limiteCredito: "20.00" });
   assert.equal(ultimoCadastro.usuario.create.perfil, "ESTUDANTE");
+  assert.equal(ultimoCadastro.usuario.create.status, "ATIVA");
   assert.equal(ultimoCadastro.usuario.create.cadastradoPorId, operadorId);
   assert.equal(await bcrypt.compare(dados.senha, ultimoCadastro.usuario.create.senhaHash), true);
   assert.equal("senha" in ultimoCadastro.usuario.create, false);
@@ -180,7 +186,9 @@ test("aprovação registra operador e impede repetição", async () => {
   assert.equal(atualizacoes[0].where.statusCadastro, "PENDENTE");
   assert.equal(atualizacoes[0].data.analisadoPorId, operadorId);
   assert.equal(criacoesCarteira, 1);
+  assert.deepEqual(notificacoes.map((n) => [n.usuarioId, n.titulo]), [[usuarioId, "Cadastro aprovado"]]);
   assert.equal((await request("POST", `/${estudanteId}/aprovar`, { motivo: "Aprovação presencial" })).status, 409);
+  assert.equal(notificacoes.length, 1);
 });
 test("conflito entre leitura e transição não sobrescreve status", async () => {
   conflito = true;
@@ -196,6 +204,9 @@ test("rejeição exige motivo e suspensão exige aprovação anterior", async ()
   assert.equal((await request("POST", `/${estudanteId}/rejeitar`, {})).status, 400);
   assert.equal((await request("POST", `/${estudanteId}/suspender`, { motivo: "Motivo de teste" })).status, 409);
   assert.equal((await request("POST", `/${estudanteId}/rejeitar`, { motivo: "Dados incorretos" })).status, 200);
+  assert.equal(notificacoes.length, 1);
+  assert.equal(notificacoes[0].titulo, "Cadastro não aprovado");
+  assert.match(notificacoes[0].mensagem, /Motivo: Dados incorretos$/);
 });
 test("reativação é exclusiva de suspensos e retorna a aprovado", async () => {
   estudante.statusCadastro = "REJEITADO";
@@ -204,6 +215,7 @@ test("reativação é exclusiva de suspensos e retorna a aprovado", async () => 
   estudante.carteira = { id: "carteira", saldo: new Prisma.Decimal("12.50"), limiteCredito: new Prisma.Decimal(20) };
   assert.equal((await request("POST", `/${estudanteId}/reativar`, { motivo: "Regularização" })).status, 200);
   assert.equal(estudante.statusCadastro, "APROVADO");
+  assert.deepEqual(notificacoes.map((n) => n.titulo), ["Cadastro reativado"]);
   assert.equal(estudante.carteira.saldo.toFixed(2), "12.50");
   assert.equal(criacoesCarteira, 0);
 });

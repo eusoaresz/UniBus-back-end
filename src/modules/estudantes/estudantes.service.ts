@@ -4,6 +4,7 @@ import { fileTypeFromBuffer } from "file-type";
 import { Prisma } from "../../../generated/prisma";
 import { prisma } from "../../../lib/prisma";
 import { HttpError } from "../../shared/errors/http-error";
+import { registrarNotificacao } from "../notificacoes/notificacoes.service";
 import { comprovantesStorage } from "../../shared/storage/comprovantes.storage";
 import {
   arquivoComprovanteSchema,
@@ -74,7 +75,8 @@ export async function criarEstudante(dados: DadosCriacao, operadorId: string) {
         analisadoEm: new Date(),
         analisadoPor: { connect: { id: operadorId } },
         usuario: { create: { ...usuario, dataNascimento: dataNascimento ? new Date(`${dataNascimento}T00:00:00Z`) : null,
-          perfil: "ESTUDANTE", senhaHash, cadastradoPorId: operadorId } },
+          // Cadastro presencial com matrícula já conferida: a conta nasce ativa, como a do motorista.
+          perfil: "ESTUDANTE", status: "ATIVA", senhaHash, cadastradoPorId: operadorId } },
         carteira: { create: {} },
       },
       select: estudanteDetalheSelect,
@@ -198,10 +200,29 @@ async function alterarStatus(
     }
     const atualizado = await tx.estudante.findUnique({ where: { id }, select: estudanteDetalheSelect });
     if (!atualizado) throw new HttpError(404, "Cadastro acadêmico não encontrado");
-    await tx.alteracaoPerfil.create({ data: { usuarioId: estudante.usuarioId, realizadaPorId: operadorId, motivo: observacao!,
+    const registro = await tx.alteracaoPerfil.create({ data: { usuarioId: estudante.usuarioId, realizadaPorId: operadorId, motivo: observacao!,
       dadosAnteriores: { estudanteId: id, statusCadastro: estudante.statusCadastro }, dadosNovos: { estudanteId: id, statusCadastro } } });
+    await avisarCadastroTx(tx, estudante.usuarioId, registro.id, reativacao ? "REATIVADO" : statusCadastro, observacao);
     return estudanteDetalheDto(atualizado);
   });
+}
+
+const avisosCadastro = {
+  APROVADO: ["Cadastro aprovado", "Seu cadastro foi aprovado. Você já pode confirmar viagens."],
+  REJEITADO: ["Cadastro não aprovado", "Seu cadastro não foi aprovado. Procure a operação do UniBus."],
+  SUSPENSO: ["Cadastro suspenso", "Você não pode confirmar novas viagens por enquanto. As presenças já confirmadas continuam valendo."],
+  REATIVADO: ["Cadastro reativado", "Seu cadastro foi reativado. Você já pode confirmar viagens novamente."],
+  ENCERRADO: ["Cadastro encerrado", "Seu cadastro foi encerrado. As presenças futuras foram canceladas e as passagens devolvidas. O app fica disponível só para consulta."],
+  REABERTO: ["Cadastro reaberto", "Seu cadastro foi reaberto. Você já pode confirmar viagens novamente."],
+} as const;
+
+// Avisa o estudante de cada mudança de situação do cadastro. A chave usa o registro da alteração, então repetir não duplica.
+export async function avisarCadastroTx(tx: Prisma.TransactionClient, usuarioId: string, alteracaoId: string,
+  evento: keyof typeof avisosCadastro, motivo?: string | null) {
+  const [titulo, mensagem] = avisosCadastro[evento];
+  const comMotivo = motivo && ["REJEITADO", "SUSPENSO", "ENCERRADO"].includes(evento);
+  await registrarNotificacao(tx, { usuarioId, chaveDeduplicacao: `cadastro:${alteracaoId}`, tipo: "OPERACAO", tema: "OPERACAO",
+    titulo, mensagem: comMotivo ? `${mensagem} Motivo: ${motivo}` : mensagem });
 }
 
 export function aprovarEstudante(id: string, operadorId: string, observacao: string) {
